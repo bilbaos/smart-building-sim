@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Baza danych i cache symulacji
+*.db
+*.sqlite3
+backend/data/cache/*.json
+!backend/data/cache/.gitkeep
+backend/exports/
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+playwright-report/
+test-results/
+
+# Edytory i system
+.DS_Store
+Thumbs.db
+.idea/
+*.log
+.env
+.env.local

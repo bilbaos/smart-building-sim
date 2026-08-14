@@ -1,0 +1,46 @@
+[project]
+name = "smart-building-sim-backend"
+version = "0.1.0"
+description = "Backend symulatora energooszczednego inteligentnego budynku (taryfa TAURON G13s)"
+requires-python = ">=3.12"
+readme = "../README.md"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore::DeprecationWarning"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C4", "SIM", "RET"]
+ignore = ["B008", "SIM108"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+# Wtyczka rozumie modele pydantic i ich walidatory.
+plugins = ["pydantic.mypy"]
+# mypy nie obsluguje dekoratorow nad @property, a na tym opiera sie computed_field
+# w pydantic v2 (mypy#14461). Pola wyliczane sa uzywane w raportach, wiec kod zostaje.
+disable_error_code = ["prop-decorator"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+ignore_missing_imports = true
+exclude = "(^|/)(tests)/"

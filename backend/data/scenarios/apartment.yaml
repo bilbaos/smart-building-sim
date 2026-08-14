@@ -1,0 +1,157 @@
+id: apartment
+name: Mieszkanie 62 m2 (ogrzewanie miejskie)
+description: >-
+  Dwuosobowe gospodarstwo w bloku z ogrzewaniem miejskim - pompa ciepla i
+  klimatyzacja sa wylaczone, a jedynym magazynem energii pozostaje elektryczny
+  podgrzewacz CWU. Scenariusz pokazuje, ile mozna zyskac wylacznie na przesunieciu
+  cykli AGD i ladowania, bez bezwladnosci cieplnej budynku.
+default_tariff_id: tauron_g13s
+
+location:
+  name: Krakow
+  latitude: 50.0647
+  longitude: 19.9450
+  utc_offset_hours: 1.0
+
+building:
+  floor_area_m2: 62.0
+  thermal_capacity_kwh_per_k: 6.5
+  heat_loss_kw_per_k: 0.09
+  ventilation_kw_per_k: 0.03
+  window_area_m2: 9.0
+  window_azimuth_deg: 200.0
+  window_g_value: 0.62
+  initial_indoor_temp_c: 21.5
+  comfort_min_c: 20.0
+  comfort_max_c: 24.5
+  base_setpoint_c: 21.5
+  preheat_setpoint_c: 23.0
+  setback_setpoint_c: 20.5
+  cooling_setpoint_c: 25.5
+  precool_setpoint_c: 23.5
+
+household:
+  residents: 2
+  wake_hour: 7.0
+  sleep_hour: 23.0
+  workday_leave_hour: 8.0
+  workday_return_hour: 17.0
+  weekend_outing_probability: 0.65
+  daily_hot_water_l: 110.0
+
+grid:
+  connection_limit_kw: 7.0
+  allow_export: false
+
+devices:
+  shiftables:
+    - id: washing_machine
+      name: Pralka
+      room: lazienka
+      icon: washing-machine
+      internal_gain_ratio: 0.7
+      phases:
+        - { name: napelnianie i grzanie wody, minutes: 25, power_kw: 1.9 }
+        - { name: pranie zasadnicze, minutes: 55, power_kw: 0.2 }
+        - { name: plukanie, minutes: 15, power_kw: 0.15 }
+        - { name: wirowanie, minutes: 15, power_kw: 0.45 }
+
+    - id: dishwasher
+      name: Zmywarka
+      room: kuchnia
+      icon: dishwasher
+      internal_gain_ratio: 0.75
+      phases:
+        - { name: grzanie wody, minutes: 30, power_kw: 1.4 }
+        - { name: mycie, minutes: 50, power_kw: 0.1 }
+        - { name: grzanie plukania, minutes: 20, power_kw: 1.1 }
+        - { name: suszenie, minutes: 30, power_kw: 0.2 }
+
+    - id: roomba
+      name: Odkurzacz Roomba
+      room: salon
+      icon: robot-vacuum
+      prefer_absent: true
+      internal_gain_ratio: 0.9
+      phases:
+        - { name: sprzatanie, minutes: 45, power_kw: 0.04 }
+        - { name: ladowanie stacji, minutes: 90, power_kw: 0.03 }
+
+  chargers:
+    - id: smart_plugs
+      name: Inteligentne gniazdka (laptop, hulajnoga)
+      room: dom
+      icon: smart-plug
+      capacity_kwh: 1.8
+      max_power_kw: 0.5
+      efficiency: 0.9
+      initial_soc_ratio: 0.35
+      internal_gain_ratio: 0.1
+
+  heat_pump:
+    enabled: false
+
+  dhw:
+    enabled: true
+    name: Podgrzewacz CWU 120 l
+    volume_l: 120.0
+    setpoint_c: 52.0
+    min_comfort_temp_c: 42.0
+    max_temp_c: 62.0
+    boost_temp_c: 60.0
+    setback_temp_c: 46.0
+    heater_kw: 2.0
+    heated_by_heat_pump: false
+
+  air_conditioner:
+    enabled: false
+
+  blinds:
+    enabled: true
+    name: Rolety
+
+  lighting:
+    enabled: true
+    rated_kw: 0.18
+
+  base_load:
+    enabled: true
+    always_on_kw: 0.09
+    fridge_kw: 0.07
+    cooking_kw: 1.4
+    awake_activity_kw: 0.18
+
+  pv:
+    enabled: false
+
+  battery:
+    enabled: false
+
+requests:
+  appliances:
+    - device_id: washing_machine
+      runs_per_week: 3.0
+      request_hour_min: 18.0
+      request_hour_max: 21.5
+      deadline_hours: 12.0
+
+    - device_id: dishwasher
+      runs_per_week: 4.0
+      request_hour_min: 19.5
+      request_hour_max: 22.5
+      deadline_hours: 10.0
+
+    - device_id: roomba
+      runs_per_week: 2.0
+      request_hour_min: 8.0
+      request_hour_max: 10.0
+      deadline_hours: 10.0
+
+  chargers:
+    - device_id: smart_plugs
+      plug_in_hour: 21.0
+      deadline_hour: 7.5
+      deadline_next_day: true
+      energy_kwh: 0.9
+      jitter_minutes: 60
+      probability: 0.9

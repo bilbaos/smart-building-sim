@@ -1,0 +1,502 @@
+"""Strategia regulowa swiadoma cen energii.
+
+Planowanie odbywa sie w schemacie rolling horizon: krzywa cen jest odswiezana co
+godzine symulacji, a decyzje raz podjete nie sa cofane (zasada zobowiazania).
+Dzieki temu koszt obliczeniowy pozostaje niski, a zachowanie systemu jest stabilne
+i latwe do przesledzenia w raporcie.
+
+Optymalizacja obejmuje cztery mechanizmy:
+
+1. przesuniecie nieprzerywalnych cykli AGD w najtansze okno spelniajace termin,
+2. rozbicie ladowania na najtansze godziny doby (odbiorniki przerywalne),
+3. wykorzystanie bezwladnosci cieplnej budynku i zasobnika CWU jako magazynu
+   energii przez zmiane nastawy w granicach pasma komfortu,
+4. sterowanie roletami pod bilans zyskow slonecznych.
+
+Wszystkie decyzje przechodza przez wspolna tabele rezerwacji mocy, ktora pilnuje
+limitu mocy przylacza.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from app.control.blinds import DECISION_INTERVAL_MINUTES as BLINDS_DECISION_INTERVAL_MINUTES
+from app.control.blinds import blinds_commands
+from app.control.planning import (
+    ReservationTable,
+    expand_hourly,
+    find_cheapest_start,
+    merge_windows,
+    minute_prices,
+    minute_profile,
+    presence_penalty,
+    uncontrolled_load_forecast,
+)
+from app.control.strategy import ControlContext
+from app.simulation.devices.base import Actions, Command, DeviceState
+from app.simulation.devices.charger import InterruptibleCharger
+from app.simulation.devices.generation import BatteryDevice, BatteryMode
+from app.simulation.devices.shiftable import ShiftableAppliance
+from app.simulation.devices.thermal import AirConditionerDevice, DHWTankDevice, HeatPumpDevice
+from app.simulation.world import WorldState
+from app.tariff.calendar import HolidayCalendar, PolishHolidayCalendar
+
+SETPOINT_EPSILON = 0.05
+#: Identyfikator rezerwacji mocy dla obciazenia, ktorego planer nie moze przesunac.
+UNCONTROLLED_RESERVATION_ID = "__uncontrolled__"
+#: Po tylu godzinach bezczynnosci urzadzenia HVAC przestajemy magazynowac w budynku.
+PRECONDITIONING_IDLE_LIMIT_HOURS = 6
+#: Udzial mocy znamionowej pompy ciepla, powyzej ktorego rezygnujemy z modulacji nastawy.
+CAPACITY_RESERVE_RATIO = 0.8
+
+
+class PriceAwareRuleStrategy:
+    """Planer regulowy minimalizujacy koszt zakupu energii przy zachowaniu komfortu."""
+
+    name = "optimized"
+
+    def __init__(
+        self,
+        *,
+        cheap_quantile: float = 0.35,
+        expensive_quantile: float = 0.70,
+        lookahead_hours: int = 5,
+        absent_penalty_pln: float = 0.20,
+        candidate_step_minutes: int = 5,
+        battery_charge_quantile: float = 0.25,
+        battery_discharge_quantile: float = 0.75,
+        holiday_calendar: HolidayCalendar | None = None,
+    ) -> None:
+        self.cheap_quantile = cheap_quantile
+        self.expensive_quantile = expensive_quantile
+        self.lookahead_hours = lookahead_hours
+        self.absent_penalty_pln = absent_penalty_pln
+        self.candidate_step_minutes = candidate_step_minutes
+        self.battery_charge_quantile = battery_charge_quantile
+        self.battery_discharge_quantile = battery_discharge_quantile
+        self.calendar: HolidayCalendar = holiday_calendar or PolishHolidayCalendar()
+
+        self._table = ReservationTable(limit_kw=float("inf"))
+        self._setpoints: dict[str, float] = {}
+        self._charger_plans: dict[str, datetime | None] = {}
+        self._blinds_position: float | None = None
+        self._hvac_runtime: dict[str, float] = {}
+        self._hvac_idle_hours: dict[str, int] = {}
+        self._initialised = False
+
+    # ------------------------------------------------------------------
+    # Cykl zycia
+    # ------------------------------------------------------------------
+    def reset(self, world: WorldState) -> None:
+        self._table = ReservationTable(limit_kw=world.grid_limit_kw)
+        self._setpoints = {}
+        self._charger_plans = {}
+        self._blinds_position = None
+        self._hvac_runtime = {}
+        self._hvac_idle_hours = {}
+        self._initialised = False
+
+    def on_tick(self, ctx: ControlContext) -> list[Command]:
+        self._table.prune(ctx.now)
+        self._refresh_uncontrolled_reservation(ctx)
+
+        commands: list[Command] = []
+        commands.extend(self._plan_flexible(ctx))
+
+        if ctx.is_hour_boundary or not self._initialised:
+            commands.extend(self._thermal_commands(ctx))
+            commands.extend(self._battery_commands(ctx))
+            self._initialised = True
+
+        if ctx.now.minute % BLINDS_DECISION_INTERVAL_MINUTES == 0:
+            commands.extend(self._blinds_commands(ctx))
+        return commands
+
+    def _refresh_uncontrolled_reservation(self, ctx: ControlContext) -> None:
+        """Blokuje w tabeli rezerwacji moc potrzebna ogrzewaniu, CWU i obciazeniu bytowemu.
+
+        Rezerwacja jest odswiezana razem z krzywa cen, wiec plan zawsze opiera sie na
+        aktualnej prognozie pogody.
+        """
+        if not ctx.is_hour_boundary and self._initialised:
+            return
+        if not ctx.forecast:
+            return
+
+        profile = expand_hourly(
+            uncontrolled_load_forecast(scenario=ctx.world.scenario, forecast=ctx.forecast)
+        )
+        self._table.release(UNCONTROLLED_RESERVATION_ID)
+        self._table.reserve(UNCONTROLLED_RESERVATION_ID, ctx.prices.start, profile)
+
+    def _plan_flexible(self, ctx: ControlContext) -> list[Command]:
+        """Planuje odbiorniki elastyczne: cykle AGD i ladowanie.
+
+        Punkt rozszerzenia dla optymalizacji MILP, ktora obie grupy planuje razem -
+        konkuruja o te sama moc przylacza, wiec ich harmonogramy sa ze soba sprzezone.
+        """
+        commands = self._plan_appliances(ctx)
+        commands.extend(self._plan_chargers(ctx))
+        return commands
+
+    # ------------------------------------------------------------------
+    # 1. Nieprzerywalne cykle AGD
+    # ------------------------------------------------------------------
+    def _pending_appliances(self, ctx: ControlContext) -> list[ShiftableAppliance]:
+        """Urzadzenia AGD ze zgloszeniem oczekujacym na wskazanie godziny startu.
+
+        Urzadzenia nadrzedne trafiaja na poczatek listy, a w kolejnych grupach decyduje
+        termin - planer musi znac plan rodzica przed planowaniem urzadzenia zaleznego.
+        """
+        pending = [
+            device
+            for device in ctx.world.all_devices()
+            if isinstance(device, ShiftableAppliance) and device.state is DeviceState.PENDING
+        ]
+        pending.sort(
+            key=lambda device: (
+                device.config.depends_on is not None,
+                device.deadline() or ctx.now,
+            )
+        )
+        return pending
+
+    def _plan_appliances(self, ctx: ControlContext) -> list[Command]:
+        pending = self._pending_appliances(ctx)
+        if not pending:
+            return []
+
+        prices = minute_prices(ctx.prices)
+        horizon_minutes = len(prices)
+        curve_start = ctx.prices.start
+        reserved = self._table.snapshot(curve_start, horizon_minutes)
+
+        planned_finish: dict[str, datetime] = {}
+        commands: list[Command] = []
+
+        for device in pending:
+            profile = minute_profile(device.config.phases)
+            duration = timedelta(minutes=len(profile))
+
+            earliest = ctx.now
+            parent = device.parent
+            if parent is not None:
+                earliest = max(earliest, self._parent_release(parent, planned_finish, ctx.now))
+
+            deadline = device.deadline() or (curve_start + timedelta(minutes=horizon_minutes))
+            latest = deadline - duration
+            horizon_end = curve_start + timedelta(minutes=horizon_minutes) - duration
+            latest = min(latest, horizon_end)
+            if latest < earliest:
+                # Termin jest juz nierealny - uruchamiamy najwczesniej jak sie da.
+                latest = earliest
+
+            penalty = None
+            if device.config.prefer_absent:
+                penalty = presence_penalty(
+                    curve_start=curve_start,
+                    horizon_minutes=horizon_minutes,
+                    duration_minutes=len(profile),
+                    household=ctx.world.scenario.household,
+                    calendar=self.calendar,
+                    penalty_pln=self.absent_penalty_pln,
+                    step_minutes=self.candidate_step_minutes,
+                )
+
+            candidate = find_cheapest_start(
+                profile=profile,
+                prices=prices,
+                curve_start=curve_start,
+                earliest=earliest,
+                latest=latest,
+                reserved=reserved,
+                table=self._table,
+                step_minutes=self.candidate_step_minutes,
+                penalty=penalty,
+            )
+            if candidate is None:
+                continue
+
+            self._table.reserve(device.id, candidate.start, profile)
+            _apply_to_reserved(reserved, profile, candidate.offset_minutes)
+            planned_finish[device.id] = candidate.start + duration
+            commands.append(Command(device.id, Actions.SCHEDULE, {"start": candidate.start}))
+
+        return commands
+
+    @staticmethod
+    def _parent_release(
+        parent: ShiftableAppliance,
+        planned_finish: dict[str, datetime],
+        now: datetime,
+    ) -> datetime:
+        """Moment, w ktorym urzadzenie nadrzedne zwolni zaleznosc.
+
+        Komendy wydane w tym kroku trafiaja do urzadzen dopiero po zakonczeniu
+        planowania, wiec plan rodzica trzeba odczytac z lokalnego slownika, a nie
+        ze stanu urzadzenia.
+        """
+        if parent.id in planned_finish:
+            return planned_finish[parent.id]
+        if parent.state is DeviceState.RUNNING:
+            return now + timedelta(minutes=parent.remaining_minutes)
+        if parent.state is DeviceState.SCHEDULED and parent.planned_start is not None:
+            return parent.planned_start + timedelta(minutes=parent.duration_minutes)
+        if parent.is_busy:
+            return now + timedelta(minutes=parent.duration_minutes)
+        return now
+
+    # ------------------------------------------------------------------
+    # 2. Odbiorniki przerywalne (wallbox, gniazdka)
+    # ------------------------------------------------------------------
+    def _charger_candidates(self, ctx: ControlContext) -> list[InterruptibleCharger]:
+        """Ladowarki wymagajace nowego planu okien ladowania.
+
+        Przy okazji zwalnia rezerwacje mocy odlaczonych ladowarek: raz podjete decyzje
+        nie sa cofane, ale odjechany samochod nie moze blokowac mocy przylacza.
+        """
+        candidates: list[InterruptibleCharger] = []
+        for device in ctx.world.all_devices():
+            if not isinstance(device, InterruptibleCharger):
+                continue
+            if not device.connected:
+                if self._charger_plans.get(device.id) is not None:
+                    self._table.release(device.id)
+                self._charger_plans[device.id] = None
+                continue
+            if self._charger_plans.get(device.id) == device.current_deadline:
+                continue
+            candidates.append(device)
+        return candidates
+
+    def _plan_chargers(self, ctx: ControlContext) -> list[Command]:
+        commands: list[Command] = []
+        for device in self._charger_candidates(ctx):
+            windows = self._select_charge_windows(ctx, device)
+            self._charger_plans[device.id] = device.current_deadline
+            if windows:
+                self._table.release(device.id)
+                for start, end in windows:
+                    self._table.reserve_window(device.id, start, end, device.config.max_power_kw)
+                commands.append(
+                    Command(device.id, Actions.SET_CHARGE_WINDOWS, {"windows": windows})
+                )
+        return commands
+
+    def _select_charge_windows(
+        self, ctx: ControlContext, device: InterruptibleCharger
+    ) -> list[tuple[datetime, datetime]]:
+        """Wybiera najtansze godziny pokrywajace zapotrzebowanie na energie."""
+        minutes_needed = device.minutes_needed()
+        if minutes_needed <= 0.0:
+            return []
+
+        curve = ctx.prices
+        horizon_minutes = len(curve) * 60
+        reserved = self._table.snapshot(curve.start, horizon_minutes)
+        deadline = device.current_deadline or curve.end
+
+        slots: list[tuple[float, int, datetime, datetime]] = []
+        for index, point in enumerate(curve.points):
+            slot_start = max(point.start, ctx.now)
+            slot_end = min(point.start + timedelta(hours=1), deadline)
+            if slot_end <= slot_start:
+                continue
+            slots.append((point.total, index, slot_start, slot_end))
+
+        # Sortowanie po cenie; przy remisie wybieramy godzine wczesniejsza.
+        slots.sort(key=lambda item: (item[0], item[1]))
+
+        chosen: list[tuple[datetime, datetime]] = []
+        accumulated = 0.0
+
+        for _, _, slot_start, slot_end in slots:
+            if accumulated >= minutes_needed:
+                break
+            minutes = int((slot_end - slot_start).total_seconds() // 60)
+            if minutes <= 0:
+                continue
+            offset = int((slot_start - curve.start).total_seconds() // 60)
+            profile = [device.config.max_power_kw] * minutes
+            if not self._table.fits(reserved, profile, offset):
+                continue
+            _apply_to_reserved(reserved, profile, offset)
+            chosen.append((slot_start, slot_end))
+            accumulated += minutes
+
+        if accumulated < minutes_needed:
+            # Limit mocy nie pozwolil zebrac dosc czasu - dobieramy pozostale godziny,
+            # bo dotrzymanie terminu jest wazniejsze niz idealny rozklad obciazenia.
+            selected = set(chosen)
+            for _, _, slot_start, slot_end in slots:
+                if accumulated >= minutes_needed:
+                    break
+                if (slot_start, slot_end) in selected:
+                    continue
+                minutes = int((slot_end - slot_start).total_seconds() // 60)
+                if minutes <= 0:
+                    continue
+                chosen.append((slot_start, slot_end))
+                accumulated += minutes
+
+        return merge_windows(chosen)
+
+    # ------------------------------------------------------------------
+    # 3. Bufory termiczne
+    # ------------------------------------------------------------------
+    def _price_regime(self, ctx: ControlContext) -> tuple[bool, bool]:
+        """Zwraca pare ``(tanio, drogo)`` dla biezacej godziny.
+
+        Sam fakt taniej godziny nie wystarcza - przegrzewanie ma sens tylko wtedy,
+        gdy w zasiegu bezwladnosci budynku czeka godzina wyraznie drozsza. Analogicznie
+        obnizanie nastawy ma sens tylko wtedy, gdy wkrotce bedzie taniej.
+        """
+        curve = ctx.prices
+        current = curve.point_at(ctx.now).total
+        cheap_threshold = curve.percentile(self.cheap_quantile)
+        expensive_threshold = curve.percentile(self.expensive_quantile)
+
+        window = curve.totals()[: max(1, self.lookahead_hours + 1)]
+        upcoming_max = max(window)
+        upcoming_min = min(window)
+
+        cheap = current <= cheap_threshold and upcoming_max > current * 1.15
+        expensive = current >= expensive_threshold and upcoming_min < current * 0.90
+        return cheap, expensive
+
+    def _thermal_commands(self, ctx: ControlContext) -> list[Command]:
+        cheap, expensive = self._price_regime(ctx)
+        building = ctx.world.scenario.building
+        devices = ctx.world.scenario.devices
+        # Poza sezonem grzewczym magazynowanie ciepla w budynku nie ma sensu: podniesiona
+        # nastawa uruchomilaby pompe ciepla w chlodna noc, a nastepnego dnia to samo cieplo
+        # musialaby usunac klimatyzacja. Analogicznie dla wychladzania poza sezonem chlodniczym.
+        heating_season = ctx.outdoor_running_mean_c < devices.heat_pump.heating_limit_temp_c
+        cooling_season = ctx.outdoor_running_mean_c > devices.air_conditioner.cooling_limit_temp_c
+        commands: list[Command] = []
+
+        for device in ctx.world.all_devices():
+            if isinstance(device, HeatPumpDevice):
+                in_use = self._recently_active(device.id, device.running_minutes)
+                has_reserve = self._has_capacity_reserve(ctx, device)
+                if cheap and heating_season and in_use and has_reserve:
+                    target = building.preheat_setpoint_c
+                elif expensive and heating_season and has_reserve:
+                    target = building.setback_setpoint_c
+                else:
+                    target = building.base_setpoint_c
+                command = self._setpoint_command(device.id, "setpoint_c", target)
+                if command is not None:
+                    commands.append(command)
+
+            elif isinstance(device, DHWTankDevice):
+                if cheap:
+                    target = device.config.boost_temp_c
+                elif expensive:
+                    target = device.config.setback_temp_c
+                else:
+                    target = device.config.setpoint_c
+                command = self._setpoint_command(device.id, "setpoint_c", target)
+                if command is not None:
+                    commands.append(command)
+
+            elif isinstance(device, AirConditionerDevice):
+                in_use = self._recently_active(device.id, device.running_minutes)
+                if cheap and cooling_season and in_use:
+                    target = building.precool_setpoint_c
+                else:
+                    target = building.cooling_setpoint_c
+                command = self._setpoint_command(device.id, "cooling_setpoint_c", target)
+                if command is not None:
+                    commands.append(command)
+
+        return commands
+
+    def _has_capacity_reserve(self, ctx: ControlContext, device: HeatPumpDevice) -> bool:
+        """Czy pompa ciepla ma zapas mocy na modulowanie nastawy.
+
+        W mrozny dzien moc cieplna potrzebna do utrzymania nastawy podstawowej zbliza sie
+        do mocy znamionowej urzadzenia. Obnizenie nastawy oznaczaloby wtedy wychlodzenie
+        budynku, ktorego pompa nie zdolalaby odrobic, a podniesienie - prace przy pelnym
+        obciazeniu bez efektu magazynowania. W obu wypadkach zysk kosztowy zostalby
+        okupiony utrata komfortu, wiec strategia zostaje przy nastawie podstawowej.
+        """
+        forecast = ctx.forecast[: max(1, self.lookahead_hours)] or [ctx.weather]
+        coldest = min(sample.temperature_c for sample in forecast)
+        building = ctx.world.scenario.building
+        required_kw = device.ua_kw_per_k * (building.base_setpoint_c - coldest)
+        return required_kw <= device.config.max_thermal_kw * CAPACITY_RESERVE_RATIO
+
+    def _recently_active(self, device_id: str, running_minutes: float) -> bool:
+        """Czy urzadzenie HVAC pracowalo w ostatnich godzinach.
+
+        Magazynowanie energii w bezwladnosci budynku oplaca sie tylko wtedy, gdy
+        zgromadzone cieplo albo chlod zostanie potem wykorzystane. Bez tego warunku
+        planer w chlodna, tania noc sierpniowa dogrzewalby budynek "na zapas", choc
+        ogrzewanie nie pracuje w tym sezonie w ogole - podnoszac zuzycie energii bez
+        zadnego zysku.
+        """
+        previous = self._hvac_runtime.get(device_id)
+        self._hvac_runtime[device_id] = running_minutes
+        if previous is None:
+            self._hvac_idle_hours[device_id] = 0
+            return True
+
+        if running_minutes > previous:
+            self._hvac_idle_hours[device_id] = 0
+        else:
+            self._hvac_idle_hours[device_id] = self._hvac_idle_hours.get(device_id, 0) + 1
+        return self._hvac_idle_hours[device_id] <= PRECONDITIONING_IDLE_LIMIT_HOURS
+
+    def _setpoint_command(self, device_id: str, key: str, value: float) -> Command | None:
+        previous = self._setpoints.get(device_id)
+        if previous is not None and abs(previous - value) < SETPOINT_EPSILON:
+            return None
+        self._setpoints[device_id] = value
+        return Command(device_id, Actions.SET_SETPOINT, {key: value})
+
+    # ------------------------------------------------------------------
+    # 4. Rolety - regula wspolna z scenariuszem bazowym
+    # ------------------------------------------------------------------
+    def _blinds_commands(self, ctx: ControlContext) -> list[Command]:
+        commands, self._blinds_position = blinds_commands(ctx, self._blinds_position)
+        return commands
+
+    # ------------------------------------------------------------------
+    # 5. Magazyn energii
+    # ------------------------------------------------------------------
+    def _battery_commands(self, ctx: ControlContext) -> list[Command]:
+        batteries = [
+            device for device in ctx.world.all_devices() if isinstance(device, BatteryDevice)
+        ]
+        if not batteries:
+            return []
+
+        curve = ctx.prices
+        charge_threshold = curve.percentile(self.battery_charge_quantile)
+        discharge_threshold = curve.percentile(self.battery_discharge_quantile)
+
+        charge_windows: list[tuple[datetime, datetime]] = []
+        discharge_windows: list[tuple[datetime, datetime]] = []
+        for point in curve.points:
+            window = (point.start, point.start + timedelta(hours=1))
+            if point.total <= charge_threshold:
+                charge_windows.append(window)
+            elif point.total >= discharge_threshold:
+                discharge_windows.append(window)
+
+        payload = {
+            "mode": BatteryMode.PRICE_ARBITRAGE.value,
+            "charge_windows": merge_windows(charge_windows),
+            "discharge_windows": merge_windows(discharge_windows),
+        }
+        return [Command(device.id, Actions.SET_BATTERY_MODE, payload) for device in batteries]
+
+
+def _apply_to_reserved(reserved: list[float], profile: list[float], offset: int) -> None:
+    """Dopisuje profil do lokalnej migawki rezerwacji, by kolejne urzadzenie je widzialo."""
+    for index, power_kw in enumerate(profile):
+        position = offset + index
+        if 0 <= position < len(reserved):
+            reserved[position] += power_kw

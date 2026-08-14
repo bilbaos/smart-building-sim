@@ -1,0 +1,338 @@
+"""Testy integracyjne silnika symulacji.
+
+Sprawdzane sa wlasciwosci calego przebiegu, ktorych nie widac w testach jednostkowych
+urzadzen: powtarzalnosc, zgodnosc bilansu energii z rozliczeniem kosztu, dotrzymanie
+mocy umownej przylacza oraz sam sens porownania - scenariusz zoptymalizowany musi byc
+tanszy przy zachowaniu tego samego poziomu uslugi.
+
+Przebiegi maja dlugosc dwoch dni: to wystarcza, by wystapil pelny cykl dobowy stref
+taryfowych oraz nocne ladowanie samochodu, a jednoczesnie zestaw testow pozostaje
+szybki.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from conftest import WINTER_START  # katalog testow jest w sciezce importu pytest
+
+from app.control.registry import BASELINE, OPTIMIZED
+from app.metrics.comparison import build_comparison
+from app.metrics.report import build_report
+from app.services.simulation_service import (
+    ComparisonRequest,
+    ScenarioNotFoundError,
+    SimulationRequest,
+    SimulationService,
+)
+from app.simulation.runner import SimulationConfig, SimulationMode, SimulationResult
+from app.simulation.scenario import ScenarioConfig
+from app.tariff.registry import TariffRegistry
+
+DAYS = 2.0
+
+
+@pytest.fixture(scope="module")
+def service() -> SimulationService:
+    return SimulationService()
+
+
+def run(
+    service: SimulationService,
+    scenario: ScenarioConfig,
+    strategy: str,
+    *,
+    seed: int = 0,
+    days: float = DAYS,
+) -> SimulationResult:
+    config = SimulationConfig(
+        scenario_id=scenario.id,
+        tariff_id=scenario.default_tariff_id,
+        strategy=strategy,
+        start=WINTER_START,
+        days=days,
+        seed=seed,
+        mode=SimulationMode.BATCH,
+        timeseries_resolution_minutes=15,
+    )
+    shared = service.build_shared_inputs(
+        scenario, config.start, config.end, config.seed, allow_network=False
+    )
+    runner = service.build_runner(scenario=scenario, config=config, shared=shared)
+    return runner.run_batch()
+
+
+@pytest.fixture(scope="module")
+def baseline_result(
+    service: SimulationService, scenarios: dict[str, ScenarioConfig]
+) -> SimulationResult:
+    return run(service, scenarios["default"], BASELINE)
+
+
+@pytest.fixture(scope="module")
+def optimized_result(
+    service: SimulationService, scenarios: dict[str, ScenarioConfig]
+) -> SimulationResult:
+    return run(service, scenarios["default"], OPTIMIZED)
+
+
+class TestDeterminism:
+    def test_same_seed_gives_identical_totals(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        first = run(service, scenario, OPTIMIZED, days=1.0)
+        second = run(service, scenario, OPTIMIZED, days=1.0)
+
+        assert first.totals.model_dump() == second.totals.model_dump()
+        assert first.comfort.model_dump() == second.comfort.model_dump()
+
+    def test_same_seed_gives_identical_timeseries(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        first = run(service, scenario, OPTIMIZED, days=1.0)
+        second = run(service, scenario, OPTIMIZED, days=1.0)
+
+        assert [sample.model_dump() for sample in first.samples] == [
+            sample.model_dump() for sample in second.samples
+        ]
+
+    def test_different_seed_changes_household_behaviour(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        first = run(service, scenario, BASELINE, seed=0, days=1.0)
+        second = run(service, scenario, BASELINE, seed=7, days=1.0)
+
+        assert first.totals.import_kwh != second.totals.import_kwh
+
+    def test_runner_reset_clears_previous_state(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        config = SimulationConfig(
+            scenario_id=scenario.id,
+            tariff_id=scenario.default_tariff_id,
+            strategy=OPTIMIZED,
+            start=WINTER_START,
+            days=0.5,
+            seed=0,
+        )
+        shared = service.build_shared_inputs(
+            scenario, config.start, config.end, config.seed, allow_network=False
+        )
+        runner = service.build_runner(scenario=scenario, config=config, shared=shared)
+
+        first = runner.run_batch()
+        runner.reset()
+        second = runner.run_batch()
+
+        assert first.totals.import_kwh == pytest.approx(second.totals.import_kwh)
+        assert first.totals.total_cost_pln == pytest.approx(second.totals.total_cost_pln)
+
+
+class TestRunInvariants:
+    def test_timeseries_covers_whole_window(self, optimized_result: SimulationResult) -> None:
+        samples = optimized_result.samples
+        config = optimized_result.config
+
+        assert samples[0].timestamp == config.start
+        assert samples[-1].timestamp == config.end - timedelta(minutes=config.step_minutes)
+        # Rozdzielczosc zapisu 15 minut na dwie doby, plus zawsze dopisywana ostatnia probka.
+        assert len(samples) == int(DAYS * 24 * 60 / 15) + 1
+
+    def test_energy_balance_matches_meter(self, optimized_result: SimulationResult) -> None:
+        totals = optimized_result.totals
+        net_kwh = totals.consumption_kwh - totals.generation_kwh
+
+        assert totals.import_kwh - totals.export_kwh == pytest.approx(net_kwh, rel=1e-6)
+
+    def test_zone_shares_sum_to_import(self, optimized_result: SimulationResult) -> None:
+        totals = optimized_result.totals
+
+        assert sum(totals.import_kwh_by_zone.values()) == pytest.approx(totals.import_kwh, rel=1e-9)
+        assert sum(totals.zone_share(zone) for zone in totals.import_kwh_by_zone) == pytest.approx(
+            1.0, rel=1e-9
+        )
+
+    def test_cumulative_cost_grows_monotonically(self, optimized_result: SimulationResult) -> None:
+        values = [sample.cumulative_cost_pln for sample in optimized_result.samples]
+
+        assert all(
+            later >= earlier - 1e-9 for earlier, later in zip(values, values[1:], strict=False)
+        )
+
+    def test_weighted_average_price_is_between_tariff_bounds(
+        self, optimized_result: SimulationResult
+    ) -> None:
+        prices = [sample.price_total for sample in optimized_result.samples]
+        weighted = optimized_result.totals.weighted_average_price_pln_per_kwh
+
+        assert min(prices) <= weighted <= max(prices)
+
+    def test_grid_connection_limit_is_respected(
+        self, baseline_result: SimulationResult, optimized_result: SimulationResult
+    ) -> None:
+        limit = 11.0
+
+        for result in (baseline_result, optimized_result):
+            assert result.totals.peak_grid_import_kw <= limit + 1e-6
+            assert result.totals.grid_limit_exceedance_steps == 0
+
+    def test_indoor_temperature_stays_physical(self, optimized_result: SimulationResult) -> None:
+        temperatures = [sample.indoor_temp_c for sample in optimized_result.samples]
+
+        assert min(temperatures) > 5.0
+        assert max(temperatures) < 35.0
+
+    def test_weather_source_is_offline_in_tests(self, optimized_result: SimulationResult) -> None:
+        assert optimized_result.weather_source == "synthetic"
+
+    def test_every_request_reaches_its_device(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        config = SimulationConfig(
+            scenario_id=scenario.id,
+            tariff_id=scenario.default_tariff_id,
+            strategy=OPTIMIZED,
+            start=WINTER_START,
+            days=DAYS,
+            seed=0,
+        )
+        shared = service.build_shared_inputs(
+            scenario, config.start, config.end, config.seed, allow_network=False
+        )
+        runner = service.build_runner(scenario=scenario, config=config, shared=shared)
+        result = runner.run_batch()
+
+        assert result.dispatched_appliance_requests == len(shared.requests.appliances)
+        assert result.dispatched_charge_requests == len(shared.requests.charges)
+
+
+class TestFairComparison:
+    def test_both_scenarios_get_the_same_inputs(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        config = SimulationConfig(
+            scenario_id=scenario.id,
+            tariff_id=scenario.default_tariff_id,
+            strategy=BASELINE,
+            start=WINTER_START,
+            days=DAYS,
+            seed=0,
+        )
+        shared = service.build_shared_inputs(
+            scenario, config.start, config.end, config.seed, allow_network=False
+        )
+
+        baseline = service.build_runner(scenario=scenario, config=config, shared=shared).run_batch()
+        optimized_config = config.model_copy(update={"strategy": OPTIMIZED})
+        optimized = service.build_runner(
+            scenario=scenario, config=optimized_config, shared=shared
+        ).run_batch()
+
+        assert baseline.dispatched_appliance_requests == optimized.dispatched_appliance_requests
+        assert baseline.dispatched_charge_requests == optimized.dispatched_charge_requests
+
+    def test_optimization_lowers_cost_and_average_price(
+        self,
+        baseline_result: SimulationResult,
+        optimized_result: SimulationResult,
+        tariff_registry: TariffRegistry,
+    ) -> None:
+        tariff = tariff_registry.get("tauron_g13s")
+        baseline = build_report(baseline_result, tariff, label="Bez optymalizacji")
+        optimized = build_report(optimized_result, tariff, label="Z optymalizacja")
+        comparison = build_comparison(baseline, optimized)
+
+        assert comparison.savings.cost_saving_pln > 0.0
+        assert comparison.savings.price_reduction_pln_per_kwh > 0.0
+        assert comparison.savings.low_price_zone_share_delta > 0.0
+
+    def test_comparison_is_valid_only_with_comfort_preserved(
+        self,
+        baseline_result: SimulationResult,
+        optimized_result: SimulationResult,
+        tariff_registry: TariffRegistry,
+    ) -> None:
+        tariff = tariff_registry.get("tauron_g13s")
+        comparison = build_comparison(
+            build_report(baseline_result, tariff), build_report(optimized_result, tariff)
+        )
+
+        assert comparison.baseline.comfort.is_acceptable
+        assert comparison.optimized.comfort.is_acceptable
+        assert comparison.comparable
+
+    def test_optimization_does_not_skip_work(
+        self, baseline_result: SimulationResult, optimized_result: SimulationResult
+    ) -> None:
+        """Oszczednosc nie moze pochodzic z niewykonanych zadan."""
+        baseline = baseline_result.comfort
+        optimized = optimized_result.comfort
+
+        assert optimized.hard_constraint_violations == 0
+        assert (
+            optimized.completed_appliance_cycles + optimized.unfinished_appliance_cycles
+            >= baseline.completed_appliance_cycles
+        )
+        assert optimized.unmet_charge_energy_kwh == pytest.approx(0.0)
+
+    def test_optimization_shifts_energy_to_cheap_zones(
+        self, baseline_result: SimulationResult, optimized_result: SimulationResult
+    ) -> None:
+        from app.metrics.report import LOW_PRICE_ZONES
+
+        def cheap_share(result: SimulationResult) -> float:
+            return sum(result.totals.zone_share(zone) for zone in LOW_PRICE_ZONES)
+
+        assert cheap_share(optimized_result) > cheap_share(baseline_result)
+
+
+class TestSimulationService:
+    def test_batch_run_is_persisted_with_report(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        request = SimulationRequest(
+            scenario_id=scenario.id,
+            tariff_id=scenario.default_tariff_id,
+            strategy=OPTIMIZED,
+            start=WINTER_START,
+            days=1.0,
+            seed=1,
+            allow_network=False,
+        )
+
+        report, result = service.run_batch(request)
+        stored = service.repository.get_run_report(report.run_id)
+
+        assert stored.run_id == report.run_id
+        assert stored.cost.total_pln == pytest.approx(report.cost.total_pln)
+        assert len(service.repository.get_run_samples(report.run_id)) == len(result.samples)
+
+    def test_comparison_is_persisted_with_both_runs(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        request = ComparisonRequest(
+            scenario_id=scenario.id,
+            tariff_id=scenario.default_tariff_id,
+            start=WINTER_START,
+            days=1.0,
+            seed=2,
+            allow_network=False,
+        )
+
+        comparison = service.compare(request)
+        stored = service.repository.get_comparison(comparison.comparison_id)
+
+        assert stored.baseline.strategy == BASELINE
+        assert stored.optimized.strategy == OPTIMIZED
+        assert stored.savings.cost_saving_pln == pytest.approx(comparison.savings.cost_saving_pln)
+
+    def test_unknown_scenario_is_rejected(self, service: SimulationService) -> None:
+        with pytest.raises(ScenarioNotFoundError):
+            service.scenario("nie-ma-takiego")
+
+    def test_default_start_is_a_closed_window_in_the_past(self, service: SimulationService) -> None:
+        start = service.default_start(7.0)
+
+        assert start.hour == 0 and start.minute == 0
+        assert start + timedelta(days=7) <= service.default_start(7.0) + timedelta(days=7)

@@ -1,0 +1,204 @@
+id: default
+name: Dom jednorodzinny 140 m2
+description: >-
+  Trzyosobowe gospodarstwo domowe w domu o umiarkowanej izolacji, ogrzewane pompa
+  ciepla powietrze-woda, z zasobnikiem CWU, roletami sterowanymi automatycznie oraz
+  samochodem elektrycznym ladowanym w domu. Scenariusz referencyjny pracy dyplomowej.
+default_tariff_id: tauron_g13s
+
+location:
+  name: Krakow
+  latitude: 50.0647
+  longitude: 19.9450
+  utc_offset_hours: 1.0
+
+building:
+  floor_area_m2: 140.0
+  thermal_capacity_kwh_per_k: 12.0
+  heat_loss_kw_per_k: 0.22
+  ventilation_kw_per_k: 0.05
+  window_area_m2: 22.0
+  window_azimuth_deg: 180.0
+  window_g_value: 0.6
+  initial_indoor_temp_c: 21.0
+  comfort_min_c: 20.0
+  comfort_max_c: 24.0
+  base_setpoint_c: 21.5
+  preheat_setpoint_c: 23.0
+  # Nastawa obnizona musi lezec o histereze regulatora powyzej dolnej granicy komfortu,
+  # inaczej budynek wychladza sie ponizej pasma przy kazdym obnizeniu.
+  setback_setpoint_c: 20.8
+  cooling_setpoint_c: 25.0
+  precool_setpoint_c: 23.0
+
+household:
+  residents: 3
+  wake_hour: 6.5
+  sleep_hour: 22.5
+  workday_leave_hour: 7.5
+  workday_return_hour: 16.5
+  weekend_outing_probability: 0.5
+  daily_hot_water_l: 160.0
+
+grid:
+  connection_limit_kw: 11.0
+  allow_export: true
+
+devices:
+  shiftables:
+    - id: washing_machine
+      name: Pralka
+      room: lazienka
+      icon: washing-machine
+      internal_gain_ratio: 0.7
+      phases:
+        - { name: napelnianie i grzanie wody, minutes: 30, power_kw: 2.0 }
+        - { name: pranie zasadnicze, minutes: 60, power_kw: 0.2 }
+        - { name: plukanie, minutes: 15, power_kw: 0.15 }
+        - { name: wirowanie, minutes: 15, power_kw: 0.5 }
+
+    - id: dryer
+      name: Suszarka
+      room: lazienka
+      icon: tumble-dryer
+      depends_on: washing_machine
+      internal_gain_ratio: 0.85
+      phases:
+        - { name: nagrzewanie, minutes: 15, power_kw: 2.5 }
+        - { name: suszenie, minutes: 60, power_kw: 2.2 }
+        - { name: chlodzenie, minutes: 15, power_kw: 0.3 }
+
+    - id: dishwasher
+      name: Zmywarka
+      room: kuchnia
+      icon: dishwasher
+      internal_gain_ratio: 0.75
+      phases:
+        - { name: grzanie wody, minutes: 35, power_kw: 1.5 }
+        - { name: mycie, minutes: 55, power_kw: 0.1 }
+        - { name: grzanie plukania, minutes: 25, power_kw: 1.2 }
+        - { name: suszenie, minutes: 35, power_kw: 0.25 }
+
+    - id: roomba
+      name: Odkurzacz Roomba
+      room: salon
+      icon: robot-vacuum
+      prefer_absent: true
+      internal_gain_ratio: 0.9
+      phases:
+        - { name: sprzatanie, minutes: 60, power_kw: 0.04 }
+        - { name: ladowanie stacji, minutes: 120, power_kw: 0.03 }
+
+  chargers:
+    - id: ev_charger
+      name: Wallbox (samochod elektryczny)
+      room: garaz
+      icon: ev-charger
+      capacity_kwh: 60.0
+      max_power_kw: 7.4
+      efficiency: 0.92
+      initial_soc_ratio: 0.45
+      internal_gain_ratio: 0.0
+
+    - id: smart_plugs
+      name: Inteligentne gniazdka (laptop, hulajnoga, rower)
+      room: dom
+      icon: smart-plug
+      capacity_kwh: 2.6
+      max_power_kw: 0.6
+      efficiency: 0.9
+      initial_soc_ratio: 0.3
+      internal_gain_ratio: 0.1
+
+  heat_pump:
+    enabled: true
+    name: Pompa ciepla
+    max_thermal_kw: 6.0
+    min_thermal_kw: 1.2
+    supply_temp_c: 35.0
+    carnot_efficiency: 0.45
+    heating_limit_temp_c: 17.0
+
+  dhw:
+    enabled: true
+    name: Zasobnik CWU 250 l
+    volume_l: 250.0
+    setpoint_c: 50.0
+    min_comfort_temp_c: 42.0
+    max_temp_c: 60.0
+    boost_temp_c: 58.0
+    setback_temp_c: 45.0
+    heater_kw: 3.0
+    heated_by_heat_pump: true
+
+  air_conditioner:
+    enabled: true
+    name: Klimatyzacja
+    max_cooling_kw: 3.5
+    eer: 3.2
+    # Granica sezonu chlodniczego liczona po sredniej biezacej temperaturze zewnetrznej.
+    cooling_limit_temp_c: 15.0
+
+  blinds:
+    enabled: true
+    name: Rolety zewnetrzne
+
+  lighting:
+    enabled: true
+    rated_kw: 0.28
+
+  base_load:
+    enabled: true
+    always_on_kw: 0.11
+    fridge_kw: 0.09
+    cooking_kw: 1.6
+
+  pv:
+    enabled: false
+    peak_kw: 6.0
+
+  battery:
+    enabled: false
+    capacity_kwh: 10.0
+
+requests:
+  appliances:
+    - device_id: washing_machine
+      runs_per_week: 4.0
+      request_hour_min: 17.0
+      request_hour_max: 21.0
+      deadline_hours: 13.0
+
+    - device_id: dryer
+      linked_to: washing_machine
+      deadline_hours: 15.0
+
+    - device_id: dishwasher
+      runs_per_week: 5.0
+      request_hour_min: 19.0
+      request_hour_max: 22.0
+      deadline_hours: 11.0
+
+    - device_id: roomba
+      runs_per_week: 3.0
+      request_hour_min: 7.0
+      request_hour_max: 9.0
+      deadline_hours: 12.0
+
+  chargers:
+    - device_id: ev_charger
+      plug_in_hour: 17.5
+      deadline_hour: 7.0
+      deadline_next_day: true
+      energy_kwh: 12.0
+      jitter_minutes: 45
+      weekdays: [0, 1, 2, 3, 4]
+      probability: 0.85
+
+    - device_id: smart_plugs
+      plug_in_hour: 20.0
+      deadline_hour: 7.0
+      deadline_next_day: true
+      energy_kwh: 1.2
+      jitter_minutes: 60
+      probability: 0.9

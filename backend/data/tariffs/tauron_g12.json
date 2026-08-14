@@ -1,0 +1,72 @@
+{
+  "id": "tauron_g12",
+  "name": "TAURON G12 (dwustrefowa)",
+  "description": "Klasyczna taryfa dwustrefowa: tanie godziny 13:00-15:00 oraz 22:00-6:00 (10 godzin doby). Punkt odniesienia dla porownania z oferta Tanie Godziny.",
+  "currency": "PLN",
+  "prices_include_vat": true,
+  "co2_intensity_kg_per_kwh": 0.65,
+  "feed_in_price_pln_per_kwh": 0.35,
+  "season": {
+    "summer_start": "04-01",
+    "summer_end": "09-30"
+  },
+  "energy_prices": {
+    "winter_workday": [
+      0.51, 0.51, 0.51, 0.51, 0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51
+    ],
+    "winter_holiday": [
+      0.51, 0.51, 0.51, 0.51, 0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51
+    ],
+    "summer_workday": [
+      0.51, 0.51, 0.51, 0.51, 0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51
+    ],
+    "summer_holiday": [
+      0.51, 0.51, 0.51, 0.51, 0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51,
+      0.67, 0.67, 0.67, 0.67, 0.67, 0.67, 0.67,
+      0.51, 0.51
+    ]
+  },
+  "distribution": {
+    "zone_schedule": {
+      "winter": [
+        "cheap", "cheap", "cheap", "cheap", "cheap", "cheap",
+        "expensive", "expensive", "expensive", "expensive", "expensive", "expensive", "expensive",
+        "cheap", "cheap",
+        "expensive", "expensive", "expensive", "expensive", "expensive", "expensive", "expensive",
+        "cheap", "cheap"
+      ],
+      "summer": [
+        "cheap", "cheap", "cheap", "cheap", "cheap", "cheap",
+        "expensive", "expensive", "expensive", "expensive", "expensive", "expensive", "expensive",
+        "cheap", "cheap",
+        "expensive", "expensive", "expensive", "expensive", "expensive", "expensive", "expensive",
+        "cheap", "cheap"
+      ]
+    },
+    "rates": {
+      "winter_workday": { "cheap": 0.13, "expensive": 0.41 },
+      "winter_holiday": { "cheap": 0.13, "expensive": 0.41 },
+      "summer_workday": { "cheap": 0.13, "expensive": 0.41 },
+      "summer_holiday": { "cheap": 0.13, "expensive": 0.41 }
+    }
+  },
+  "fixed_fees": {
+    "network_fixed_monthly": 12.80,
+    "subscription_monthly": 5.61,
+    "trade_monthly": 12.00
+  }
+}

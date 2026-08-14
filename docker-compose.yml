@@ -1,0 +1,30 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    container_name: sbs-backend
+    ports:
+      - "8000:8000"
+    environment:
+      SBS_ALLOW_NETWORK: "true"
+      SBS_DATABASE_URL: "sqlite:////app/data/simulations.db"
+    volumes:
+      - ./backend/data:/app/data
+      - ./backend/exports:/app/exports
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: sbs-frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: "http://localhost:8000"
+      VITE_WS_BASE_URL: "ws://localhost:8000"
+    depends_on:
+      - backend

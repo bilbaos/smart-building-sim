@@ -1,0 +1,124 @@
+"""Testy modelu taryfy: sezony, typy dni, granice stref i skladniki ceny.
+
+Blad w klasyfikacji godziny przenosi sie na caly wynik pracy - cena godzinowa jest
+podstawa zarowno rozliczenia, jak i decyzji planera. Dlatego granice stref sa
+sprawdzane co godzine doby, a nie tylko w pojedynczych punktach.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from app.tariff.models import DayType, Season, Zone
+from app.tariff.provider import TariffProvider
+from app.tariff.registry import TariffRegistry
+
+WINTER_WORKDAY = date(2026, 1, 12)
+SUMMER_WORKDAY = date(2026, 8, 7)
+SUMMER_SATURDAY = date(2026, 8, 8)
+CHRISTMAS = date(2026, 12, 25)
+
+
+def test_registry_loads_all_tariffs(tariff_registry: TariffRegistry) -> None:
+    assert {"tauron_g13s", "tauron_g12", "tauron_g11"} <= set(tariff_registry.ids())
+
+
+def test_season_boundaries(tariff: TariffProvider) -> None:
+    """Sezon letni obejmuje kwiecien-wrzesien wlacznie, zgodnie z definicja taryfy."""
+    assert tariff.classify(date(2026, 3, 31))[0] is Season.WINTER
+    assert tariff.classify(date(2026, 4, 1))[0] is Season.SUMMER
+    assert tariff.classify(date(2026, 9, 30))[0] is Season.SUMMER
+    assert tariff.classify(date(2026, 10, 1))[0] is Season.WINTER
+
+
+def test_day_type_classification(tariff: TariffProvider) -> None:
+    """Dzien wolny to sobota, niedziela oraz swieto ustawowe wypadajace w tygodniu."""
+    assert tariff.classify(SUMMER_WORKDAY)[1] is DayType.WORKDAY
+    assert tariff.classify(SUMMER_SATURDAY)[1] is DayType.HOLIDAY
+    # Boze Narodzenie 2026 wypada w piatek, a mimo to jest dniem wolnym.
+    assert CHRISTMAS.weekday() == 4
+    assert tariff.classify(CHRISTMAS)[1] is DayType.HOLIDAY
+
+
+@pytest.mark.parametrize(
+    ("hour", "expected"),
+    [
+        (0, Zone.NIGHT),
+        (6, Zone.NIGHT),
+        (7, Zone.DAY_PEAK),
+        (9, Zone.DAY_PEAK),
+        (10, Zone.DAY_OFFPEAK),
+        (14, Zone.DAY_OFFPEAK),
+        (15, Zone.DAY_PEAK),
+        (20, Zone.DAY_PEAK),
+        (21, Zone.NIGHT),
+        (23, Zone.NIGHT),
+    ],
+)
+def test_winter_zone_boundaries(tariff: TariffProvider, hour: int, expected: Zone) -> None:
+    moment = datetime.combine(WINTER_WORKDAY, datetime.min.time()) + timedelta(hours=hour)
+    assert tariff.price_at(moment).zone is expected
+
+
+def test_summer_offpeak_window_is_longer(tariff: TariffProvider) -> None:
+    """Latem tania strefa dzienna jest szersza - to podstawa oszczednosci w tej porze roku."""
+    day = datetime.combine(SUMMER_WORKDAY, datetime.min.time())
+    zones = [tariff.price_at(day + timedelta(hours=hour)).zone for hour in range(24)]
+    assert zones.count(Zone.DAY_OFFPEAK) > 6
+
+    winter_day = datetime.combine(WINTER_WORKDAY, datetime.min.time())
+    winter_zones = [tariff.price_at(winter_day + timedelta(hours=hour)).zone for hour in range(24)]
+    assert zones.count(Zone.DAY_OFFPEAK) > winter_zones.count(Zone.DAY_OFFPEAK)
+
+
+def test_price_components_are_consistent(tariff: TariffProvider) -> None:
+    point = tariff.price_at(datetime.combine(WINTER_WORKDAY, datetime.min.time()))
+    assert point.energy > 0.0
+    assert point.distribution > 0.0
+    assert point.total == pytest.approx(point.energy + point.distribution)
+
+
+def test_night_is_cheaper_than_peak(tariff: TariffProvider) -> None:
+    day = datetime.combine(WINTER_WORKDAY, datetime.min.time())
+    night = tariff.price_at(day + timedelta(hours=3)).total
+    peak = tariff.price_at(day + timedelta(hours=19)).total
+    assert night < peak
+
+
+def test_holiday_prices_are_lower_than_workday(tariff: TariffProvider) -> None:
+    workday = tariff.price_at(datetime(2026, 1, 12, 19)).total
+    holiday = tariff.price_at(datetime(2026, 1, 11, 19)).total
+    assert holiday < workday
+
+
+def test_curve_covers_requested_horizon(tariff: TariffProvider) -> None:
+    start = datetime(2026, 1, 12, 5)
+    curve = tariff.curve(start, 36)
+    assert len(curve) == 36
+    assert curve.start == start
+    assert curve.end == start + timedelta(hours=36)
+    assert curve.point_at(start + timedelta(minutes=30)).total == curve.points[0].total
+
+
+def test_curve_percentile_orders_prices(tariff: TariffProvider) -> None:
+    curve = tariff.curve(datetime(2026, 1, 12, 0), 24)
+    assert curve.percentile(0.1) <= curve.percentile(0.5) <= curve.percentile(0.9)
+    assert min(curve.totals()) <= curve.percentile(0.1)
+
+
+def test_fixed_fee_scales_with_period(tariff: TariffProvider) -> None:
+    start = datetime(2026, 1, 1)
+    week = tariff.fixed_fee_for_period(start, start + timedelta(days=7))
+    month = tariff.fixed_fee_for_period(start, start + timedelta(days=28))
+    assert week > 0.0
+    assert month == pytest.approx(week * 4.0, rel=0.05)
+
+
+def test_flat_tariff_has_single_price(tariff_registry: TariffRegistry) -> None:
+    """Taryfa jednostrefowa G11 sluzy jako punkt odniesienia bez efektu przesuniecia."""
+    provider = tariff_registry.get("tauron_g11")
+    day = datetime(2026, 1, 12)
+    prices = {provider.price_at(day + timedelta(hours=hour)).total for hour in range(24)}
+    assert len(prices) == 1
