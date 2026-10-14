@@ -10,7 +10,8 @@ Tutaj oba rodzaje odbiornikow planowane sa razem, jako jedno zadanie programowan
 calkowitoliczbowego mieszanego:
 
 * zmienna binarna ``x[a, t]`` wybiera minute startu nieprzerywalnego cyklu AGD,
-* zmienna binarna ``y[c, s]`` wlacza ladowanie w kwadransie ``s`` horyzontu,
+* zmienna binarna ``y[c, s]`` wlacza ladowanie w kwadransie ``s`` horyzontu, a ciagla
+  ``p[c, s]`` wybiera jego moc z przedzialu od minimalnej do znamionowej ladowarki,
 * ograniczenie mocy wiaze wszystkie urzadzenia w kazdym kwadransie horyzontu,
 * zaleznosci miedzy urzadzeniami (suszarka po pralce) sa ograniczeniem liniowym.
 
@@ -42,7 +43,7 @@ from app.control.planning import (
     presence_penalty,
     profile_cost,
 )
-from app.control.rule_based import PriceAwareRuleStrategy
+from app.control.rule_based import CHARGE_POWER_EPSILON_KW, PriceAwareRuleStrategy
 from app.control.strategy import ControlContext
 from app.simulation.devices.base import Actions, Command
 from app.simulation.devices.charger import InterruptibleCharger
@@ -102,6 +103,8 @@ class Schedule:
 
     appliance_starts: dict[str, datetime] = field(default_factory=dict)
     charge_windows: dict[str, list[tuple[datetime, datetime]]] = field(default_factory=dict)
+    #: Kwadranse ladowania z moca wybrana przez model - podstawa rezerwacji mocy.
+    charge_power: dict[str, list[tuple[datetime, datetime, float]]] = field(default_factory=dict)
 
 
 class MilpStrategy(PriceAwareRuleStrategy):
@@ -307,8 +310,8 @@ class MilpStrategy(PriceAwareRuleStrategy):
             if not windows:
                 continue
             self._table.release(charger.id)
-            for start, end in windows:
-                self._table.reserve_window(charger.id, start, end, charger.config.max_power_kw)
+            for start, end, power_kw in schedule.charge_power.get(charger.id, []):
+                self._table.reserve_window(charger.id, start, end, power_kw)
             commands.append(Command(charger.id, Actions.SET_CHARGE_WINDOWS, {"windows": windows}))
 
         return commands
@@ -355,17 +358,31 @@ def _solve_model(
         problem += (child_start >= parent_finish, f"zaleznosc_{task_index}")
 
     charge: dict[tuple[int, int], pulp.LpVariable] = {}
+    charge_kw: dict[tuple[int, int], pulp.LpVariable] = {}
     for charge_index, job in enumerate(charge_tasks):
+        max_kw = job.device.config.max_power_kw
+        min_kw = min(job.device.config.min_power_kw, max_kw)
         for slot in job.slots:
-            variable = pulp.LpVariable(f"ladowanie_{charge_index}_{slot}", cat=pulp.LpBinary)
-            charge[(charge_index, slot)] = variable
-            objective.append(job.cost[slot] * variable)
+            active = pulp.LpVariable(f"ladowanie_{charge_index}_{slot}", cat=pulp.LpBinary)
+            level = pulp.LpVariable(
+                f"moc_ladowania_{charge_index}_{slot}", lowBound=0.0, upBound=max_kw
+            )
+            charge[(charge_index, slot)] = active
+            charge_kw[(charge_index, slot)] = level
+            # Moc ladowania jest ciagla, ale wlaczona ladowarka nie schodzi ponizej minimum
+            # (6 A dla samochodu) - stad zmienna binarna wlaczenia.
+            problem += (level <= max_kw * active, f"moc_max_{charge_index}_{slot}")
+            problem += (level >= min_kw * active, f"moc_min_{charge_index}_{slot}")
+            objective.append(job.cost[slot] / max_kw * level + TIE_BREAK_PLN * active)
         shortfall = pulp.LpVariable(f"niedobor_{charge_index}", lowBound=0.0)
         objective.append(SHORTFALL_PENALTY_PLN_PER_MINUTE * shortfall)
-        # Nadwyzka czasu jest nieszkodliwa: ladowarka konczy prace po osiagnieciu celu.
+        # Zapotrzebowanie jest wyrazone w minutach pracy pelna moca, wiec kwadrans
+        # ladowania moca czesciowa pokrywa je proporcjonalnie. Nadwyzka jest nieszkodliwa:
+        # ladowarka konczy prace po osiagnieciu celu.
         problem += (
             pulp.lpSum(
-                job.available_minutes[slot] * charge[(charge_index, slot)] for slot in job.slots
+                job.available_minutes[slot] / max_kw * charge_kw[(charge_index, slot)]
+                for slot in job.slots
             )
             + shortfall
             >= job.minutes_needed,
@@ -381,7 +398,7 @@ def _solve_model(
                     contributions.append(peak * starts[(task_index, offset)])
         for charge_index, job in enumerate(charge_tasks):
             if slot in job.available_minutes:
-                contributions.append(job.device.config.max_power_kw * charge[(charge_index, slot)])
+                contributions.append(charge_kw[(charge_index, slot)])
         if not contributions:
             continue
         overload = pulp.LpVariable(f"przekroczenie_{slot}", lowBound=0.0)
@@ -406,8 +423,16 @@ def _solve_model(
         schedule.appliance_starts[task.device.id] = task.start_at(chosen[0])
 
     for charge_index, job in enumerate(charge_tasks):
-        windows = [job.window[slot] for slot in job.slots if _is_set(charge[(charge_index, slot)])]
-        schedule.charge_windows[job.device.id] = merge_windows(windows)
+        reservations: list[tuple[datetime, datetime, float]] = []
+        for slot in job.slots:
+            level = pulp.value(charge_kw[(charge_index, slot)]) or 0.0
+            if _is_set(charge[(charge_index, slot)]) and level > CHARGE_POWER_EPSILON_KW:
+                start, end = job.window[slot]
+                reservations.append((start, end, float(level)))
+        schedule.charge_windows[job.device.id] = merge_windows(
+            [(start, end) for start, end, _ in reservations]
+        )
+        schedule.charge_power[job.device.id] = reservations
 
     return schedule
 

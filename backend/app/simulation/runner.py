@@ -406,6 +406,7 @@ class SimulationRunner:
             bus=self.world.bus,
             rng=self.rng,
             outdoor_running_mean_c=outdoor_mean,
+            grid_limit_kw=self.world.grid_limit_kw,
         )
 
         device_power: dict[str, float] = {}

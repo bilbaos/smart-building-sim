@@ -160,7 +160,9 @@ class ShiftableAppliance(Device):
             self.state = DeviceState.RUNNING
             self._elapsed_minutes = 0.0
         if self.state is not DeviceState.RUNNING:
-            return 0.0
+            power = self._waiting_power_kw()
+            ctx.bus.internal_gain_kw += power * self.config.internal_gain_ratio
+            return power
 
         start_minute = self._elapsed_minutes
         end_minute = min(start_minute + ctx.step_minutes, float(self.duration_minutes))
@@ -176,6 +178,12 @@ class ShiftableAppliance(Device):
         if self._elapsed_minutes >= self.duration_minutes:
             self._complete(ctx.now + timedelta(minutes=ctx.step_minutes))
         return power
+
+    def _waiting_power_kw(self) -> float:
+        """Pobor poza cyklem: opozniony start po zaplanowaniu, w pozostalych stanach czuwanie."""
+        if self.state is DeviceState.SCHEDULED:
+            return self.config.delay_start_kw
+        return self.config.standby_kw
 
     def _complete(self, finished_at: datetime) -> None:
         self.completed_cycles += 1

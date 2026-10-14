@@ -3,8 +3,16 @@ name: Dom jednorodzinny 140 m2
 description: >-
   Trzyosobowe gospodarstwo domowe w domu o umiarkowanej izolacji, ogrzewane pompa
   ciepla powietrze-woda, z zasobnikiem CWU, roletami sterowanymi automatycznie oraz
-  samochodem elektrycznym ladowanym w domu. Scenariusz referencyjny pracy dyplomowej.
+  samochodem elektrycznym ladowanym w domu. Urzadzenia odpowiadaja konkretnym modelom
+  rynkowym (dane z bazy EPREL i kart katalogowych). Scenariusz referencyjny pracy
+  dyplomowej.
 default_tariff_id: tauron_g13s
+
+# Zrodla parametrow urzadzen (szczegoly i tabela w docs/modele.md):
+#   EPREL - europejska baza etykiet energetycznych, https://eprel.ec.europa.eu/qr/<nr rejestracji>
+#   [szac.] - wartosc szacowana inzyniersko; producent jej nie publikuje.
+# Profile faz AGD sa szacunkiem ksztaltu cyklu, ale ich suma energii i czas trwania
+# odpowiadaja wartosciom deklarowanym dla programu Eco.
 
 location:
   name: Krakow
@@ -41,88 +49,149 @@ household:
   daily_hot_water_l: 160.0
 
 grid:
+  # Przylacze 3 x 16 A (3 x 230 V x 16 A = 11 kW).
   connection_limit_kw: 11.0
   allow_export: true
 
 devices:
   shiftables:
+    # Bosch Serie 6 WGH24409PL, 9 kg, klasa A - EPREL 1958367.
+    # Instrukcja 9001934666, rozdz. 21: Eco 40-60 przy pelnym wsadzie 9 kg trwa 3:48 h,
+    # zuzywa 0,718 kWh i grzeje wode do 35 C. Rozdz. 22: moc znamionowa 2300 W, czuwanie
+    # z aktywnym Wi-Fi 2,0 W. Grzalka ~2,2 kW [szac.], podzial cyklu na fazy [szac.].
     - id: washing_machine
-      name: Pralka
+      name: Pralka Bosch Serie 6 WGH24409PL
       room: lazienka
       icon: washing-machine
       internal_gain_ratio: 0.7
+      standby_kw: 0.002
+      delay_start_kw: 0.002
       phases:
-        - { name: napelnianie i grzanie wody, minutes: 30, power_kw: 2.0 }
-        - { name: pranie zasadnicze, minutes: 60, power_kw: 0.2 }
-        - { name: plukanie, minutes: 15, power_kw: 0.15 }
-        - { name: wirowanie, minutes: 15, power_kw: 0.5 }
+        - { name: napelnianie i namaczanie, minutes: 10, power_kw: 0.03 }
+        - { name: grzanie wody do 35 C, minutes: 12, power_kw: 2.2 }
+        - { name: pranie zasadnicze, minutes: 130, power_kw: 0.05 }
+        - { name: plukanie, minutes: 50, power_kw: 0.05 }
+        - { name: wirowanie 1400 obr/min, minutes: 26, power_kw: 0.285 }
 
+    # Bosch Serie 6 WRB247CXPL, suszarka z pompa ciepla (R290), 9 kg, klasa A - EPREL 2274445.
+    # Wazone zuzycie 0,79 kWh/cykl, cykl przy pelnym wsadzie 265 min, czuwanie sieciowe 2 W,
+    # opozniony start 4 W. Rozklad mocy w cyklu [szac.]: sprezarka pracuje niemal stale.
     - id: dryer
-      name: Suszarka
+      name: Suszarka Bosch Serie 6 WRB247CXPL (pompa ciepla)
       room: lazienka
       icon: tumble-dryer
       depends_on: washing_machine
       internal_gain_ratio: 0.85
+      standby_kw: 0.002
+      delay_start_kw: 0.004
       phases:
-        - { name: nagrzewanie, minutes: 15, power_kw: 2.5 }
-        - { name: suszenie, minutes: 60, power_kw: 2.2 }
-        - { name: chlodzenie, minutes: 15, power_kw: 0.3 }
+        - { name: rozruch sprezarki, minutes: 20, power_kw: 0.25 }
+        - { name: suszenie pompa ciepla, minutes: 230, power_kw: 0.18 }
+        - { name: schladzanie i ochrona przed zagnieceniami, minutes: 15, power_kw: 0.065 }
 
+    # Bosch Serie 6 SMS6ECI12E, 14 kompletow, klasa A - EPREL 1940713.
+    # Eco 50: 0,543 kWh/cykl, 270 min (4:30 h), czuwanie sieciowe 2 W, opozniony start 4 W.
+    # Karta produktu (media3.bsh-group.com/Documents/specsheet/en-MT/SMS6ECI12E.pdf):
+    # moc przylaczeniowa 2400 W. Grzalka z pompa obiegowa ~2,3 kW, suszenie
+    # kondensacyjne z automatycznym uchyleniem drzwi (prawie bez poboru) [szac.].
     - id: dishwasher
-      name: Zmywarka
+      name: Zmywarka Bosch Serie 6 SMS6ECI12E
       room: kuchnia
       icon: dishwasher
       internal_gain_ratio: 0.75
+      standby_kw: 0.002
+      delay_start_kw: 0.004
       phases:
-        - { name: grzanie wody, minutes: 35, power_kw: 1.5 }
-        - { name: mycie, minutes: 55, power_kw: 0.1 }
-        - { name: grzanie plukania, minutes: 25, power_kw: 1.2 }
-        - { name: suszenie, minutes: 35, power_kw: 0.25 }
+        - { name: plukanie wstepne, minutes: 14, power_kw: 0.035 }
+        - { name: grzanie mycia zasadniczego, minutes: 7, power_kw: 2.3 }
+        - { name: mycie zasadnicze, minutes: 70, power_kw: 0.035 }
+        - { name: plukanie posrednie, minutes: 20, power_kw: 0.035 }
+        - { name: grzanie plukania nablyszczajacego, minutes: 5, power_kw: 2.3 }
+        - { name: plukanie nablyszczajace, minutes: 14, power_kw: 0.035 }
+        - { name: suszenie kondensacyjne, minutes: 140, power_kw: 0.006 }
 
+    # iRobot Roomba Combo j7+ - homesupport.irobot.com/articles/en_US/Knowledge/163 oraz /21019:
+    # akumulator Li-ion 4460 mAh (14,4 V, 64,2 Wh), do 75 min pracy, ladowanie 2-4 h.
+    # Podczas sprzatania robot jedzie na akumulatorze - z sieci pobiera tylko stacja.
+    # Ladowanie: 64,2 Wh / sprawnosc ladowarki ~0,85 = ~75 Wh w 150 min [szac.].
+    # Pobor stacji w czuwaniu [szac.].
     - id: roomba
-      name: Odkurzacz Roomba
+      name: Odkurzacz iRobot Roomba Combo j7+
       room: salon
       icon: robot-vacuum
       prefer_absent: true
       internal_gain_ratio: 0.9
+      standby_kw: 0.003
       phases:
-        - { name: sprzatanie, minutes: 60, power_kw: 0.04 }
-        - { name: ladowanie stacji, minutes: 120, power_kw: 0.03 }
+        - { name: sprzatanie (zasilanie z akumulatora), minutes: 75, power_kw: 0.003 }
+        - { name: ladowanie akumulatora w stacji, minutes: 150, power_kw: 0.03 }
 
   chargers:
+    # Wallbox Zaptec Go 2 (3 x 16 A, 11 kW) i Volkswagen ID.3 (akumulator 58 kWh netto,
+    # ladowarka pokladowa AC 11 kW). Minimalny prad ladowania 6 A wg IEC 61851-1,
+    # trzy fazy: 3 x 230 V x 6 A = 4,14 kW. Sprawnosc ladowania AC 11 kW ~93,5 % (pomiary
+    # ADAC dla ID.3). Pobor wallboxa w czuwaniu (2,5 W) jest ujety w always_on_kw.
     - id: ev_charger
-      name: Wallbox (samochod elektryczny)
+      name: Wallbox Zaptec Go 2 (VW ID.3)
       room: garaz
       icon: ev-charger
-      capacity_kwh: 60.0
-      max_power_kw: 7.4
-      efficiency: 0.92
+      capacity_kwh: 58.0
+      max_power_kw: 11.0
+      min_power_kw: 4.14
+      efficiency: 0.935
       initial_soc_ratio: 0.45
       internal_gain_ratio: 0.0
 
+    # Ladowarki rowerow elektrycznych, laptopow i telefonow w inteligentnych gniazdkach -
+    # agregat kilku odbiornikow, parametry [szac.].
     - id: smart_plugs
-      name: Inteligentne gniazdka (laptop, hulajnoga, rower)
+      name: Inteligentne gniazdka (rower elektryczny, laptopy)
       room: dom
       icon: smart-plug
-      capacity_kwh: 2.6
-      max_power_kw: 0.6
-      efficiency: 0.9
+      capacity_kwh: 1.0
+      max_power_kw: 0.35
+      efficiency: 0.88
       initial_soc_ratio: 0.3
       internal_gain_ratio: 0.1
 
+  # Panasonic Aquarea T-CAP WH-MXC09J3E5 (9 kW, jednofazowa, z grzalka 3 kW).
+  #   [S1] aircon.panasonic.eu/GB_en/model/wh-mxc09j3e5/ - COP wg EN 14511 przy W35:
+  #        A7 5,08 / A2 3,81 / A-7 3,08; grzalka 3 kW (jeden stopien).
+  #   [S2] Certyfikat Heat Pump Keymark 011-1W0464 - SCOP 4,96 (W35, klimat umiarkowany),
+  #        czuwanie 9 W, minimalna moc modulacji ~5,4 kW (wyprowadzona z Pdh przy +7 C
+  #        dla obciazenia czesciowego - nie jest wartoscia katalogowa).
+  #   [S3] Service Manual PAPAMY2101001CE, p. 20.2.1 - moc 9,0 kW stala od -20 do +25 C
+  #        (W35), COP A-15 2,64 / A-20 2,28. Ponizej -20 C urzadzenie jest poza zakresem
+  #        pracy; model zachowuje wtedy moc z -20 C (w Krakowie to pojedyncze godziny).
+  # Sprawnosc Carnota dopasowana do COP z [S1] metoda najmniejszych kwadratow: 0,436 (W35)
+  # i 0,424 (W55 - zasobnik CWU). Granice COP [szac.] obejmuja punkty z karty z zapasem.
   heat_pump:
     enabled: true
-    name: Pompa ciepla
-    max_thermal_kw: 6.0
-    min_thermal_kw: 1.2
+    name: Pompa ciepla Panasonic Aquarea T-CAP 9 kW
+    max_thermal_kw: 9.0
+    capacity_curve:
+      - { outdoor_temp_c: -20.0, max_thermal_kw: 9.0 }
+      - { outdoor_temp_c: -15.0, max_thermal_kw: 9.0 }
+      - { outdoor_temp_c: -7.0, max_thermal_kw: 9.0 }
+      - { outdoor_temp_c: 2.0, max_thermal_kw: 9.0 }
+      - { outdoor_temp_c: 7.0, max_thermal_kw: 9.0 }
+      - { outdoor_temp_c: 25.0, max_thermal_kw: 9.0 }
+    min_thermal_kw: 5.4
     supply_temp_c: 35.0
-    carnot_efficiency: 0.45
+    carnot_efficiency: 0.436
+    cop_min: 1.4
+    cop_max: 6.5
+    standby_kw: 0.009
+    backup_heater_kw: 3.0
     heating_limit_temp_c: 17.0
 
+  # Galmet SGW(S) Maxi 250 (26-258700N), klasa A - EPREL 2715977:
+  # straty postojowe S = 46 W przy roznicy 45 K, czyli 46 / 45 = 1,02 W/K; pojemnosc 243 l.
+  # Moc ladowania zasobnika przez wezownice z pompy ciepla [szac.].
   dhw:
     enabled: true
-    name: Zasobnik CWU 250 l
-    volume_l: 250.0
+    name: Zasobnik CWU Galmet SGW(S) Maxi 250
+    volume_l: 243.0
     setpoint_c: 50.0
     min_comfort_temp_c: 42.0
     max_temp_c: 60.0
@@ -130,27 +199,44 @@ devices:
     setback_temp_c: 45.0
     heater_kw: 3.0
     heated_by_heat_pump: true
+    heat_pump_supply_temp_c: 55.0
+    standing_loss_w_per_k: 1.02
 
+  # Daikin Perfera FTXM35R2V1B / RXM35R5V1B9, klasa A+++ - EPREL 1179263:
+  # Pdesignc 3,4 kW, SEER 8,7. EPREL nie podaje EER w punkcie znamionowym, dlatego
+  # przyjeto SEER jako sprawnosc sezonowa (model nie rozroznia obciazenia czesciowego).
   air_conditioner:
     enabled: true
-    name: Klimatyzacja
-    max_cooling_kw: 3.5
-    eer: 3.2
+    name: Klimatyzator Daikin Perfera FTXM35R
+    max_cooling_kw: 3.4
+    eer: 8.7
     # Granica sezonu chlodniczego liczona po sredniej biezacej temperaturze zewnetrznej.
     cooling_limit_temp_c: 15.0
 
+  # Silniki rolet radiowych ~6 Wh na pelny ruch [szac.].
   blinds:
     enabled: true
     name: Rolety zewnetrzne
+    motor_wh_per_move: 6.0
 
+  # 25 zarowek Philips Hue White (~8,8 W kazda, ~0,4 W czuwania z aktywnym Zigbee) [szac.].
   lighting:
     enabled: true
-    rated_kw: 0.28
+    name: Oswietlenie Philips Hue
+    rated_kw: 0.22
+    standby_kw: 0.01
 
+  # Lodowka Samsung RB38C7AGWS9, 387 l, klasa A - EPREL 2101763: 87 kWh/rok, czyli
+  # srednio 9,9 W. Sprezarka inwerterowa pracuje dlugo na niskich obrotach:
+  # 0,03 kW x 33 % = 9,9 W [szac. podzialu, srednia z EPREL].
+  # Tlo always_on_kw: router, telewizor i AV w czuwaniu, czuwanie wallboxa itp. [szac.];
+  # czuwanie AGD jest liczone osobno w kazdym urzadzeniu.
   base_load:
     enabled: true
-    always_on_kw: 0.11
-    fridge_kw: 0.09
+    always_on_kw: 0.10
+    fridge_kw: 0.03
+    fridge_duty_cycle: 0.33
+    fridge_period_minutes: 60
     cooking_kw: 1.6
 
   pv:
@@ -169,6 +255,7 @@ requests:
       request_hour_max: 21.0
       deadline_hours: 13.0
 
+    # Termin liczony od zgloszenia prania: miesci oba cykle (228 + 265 min) z zapasem.
     - device_id: dryer
       linked_to: washing_machine
       deadline_hours: 15.0
@@ -186,11 +273,15 @@ requests:
       deadline_hours: 12.0
 
   chargers:
+    # Zapotrzebowanie: 37 km/dobe (GUS, srednia dla samochodu osobowego) x 0,159 kWh/km
+    # (zuzycie energii ID.3) = 5,9 kWh/dobe, czyli 41,2 kWh/tydzien rozlozone na
+    # 5 x 0,85 = 4,25 sesji -> 9,7 kWh na sesje. Generator mnozy energie przez U(0,75; 1,15),
+    # wiec wartosc nominalna to 9,7 / 0,95 = 10,2 kWh.
     - device_id: ev_charger
       plug_in_hour: 17.5
       deadline_hour: 7.0
       deadline_next_day: true
-      energy_kwh: 12.0
+      energy_kwh: 10.2
       jitter_minutes: 45
       weekdays: [0, 1, 2, 3, 4]
       probability: 0.85
@@ -199,6 +290,6 @@ requests:
       plug_in_hour: 20.0
       deadline_hour: 7.0
       deadline_next_day: true
-      energy_kwh: 1.2
+      energy_kwh: 0.6
       jitter_minutes: 60
       probability: 0.9

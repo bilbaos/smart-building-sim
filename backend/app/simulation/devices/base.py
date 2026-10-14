@@ -8,6 +8,7 @@ referencji do calego swiata i pozostaja latwe do testowania w izolacji.
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -97,6 +98,8 @@ class DeviceContext:
     outdoor_running_mean_c: float = 0.0
     # Wypelniane dopiero w drugiej fazie kroku, dla urzadzen reagujacych na bilans.
     net_load_kw: float = 0.0
+    #: Moc umowna przylacza - granica poboru z sieci dla urzadzen reagujacych na bilans.
+    grid_limit_kw: float = math.inf
 
     @property
     def step_hours(self) -> float:

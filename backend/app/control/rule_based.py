@@ -49,6 +49,8 @@ UNCONTROLLED_RESERVATION_ID = "__uncontrolled__"
 PRECONDITIONING_IDLE_LIMIT_HOURS = 6
 #: Udzial mocy znamionowej pompy ciepla, powyzej ktorego rezygnujemy z modulacji nastawy.
 CAPACITY_RESERVE_RATIO = 0.8
+#: Moc, ponizej ktorej okno ladowania traktujemy jako niedostepne.
+CHARGE_POWER_EPSILON_KW = 0.05
 
 
 class PriceAwareRuleStrategy:
@@ -185,6 +187,9 @@ class PriceAwareRuleStrategy:
                 earliest = max(earliest, self._parent_release(parent, planned_finish, ctx.now))
 
             deadline = device.deadline() or (curve_start + timedelta(minutes=horizon_minutes))
+            dependents_limit = self._dependents_finish_limit(device, pending)
+            if dependents_limit is not None:
+                deadline = min(deadline, dependents_limit)
             latest = deadline - duration
             horizon_end = curve_start + timedelta(minutes=horizon_minutes) - duration
             latest = min(latest, horizon_end)
@@ -224,6 +229,22 @@ class PriceAwareRuleStrategy:
             commands.append(Command(device.id, Actions.SCHEDULE, {"start": candidate.start}))
 
         return commands
+
+    @staticmethod
+    def _dependents_finish_limit(
+        device: ShiftableAppliance, pending: list[ShiftableAppliance]
+    ) -> datetime | None:
+        """Najpozniejszy koniec cyklu, po ktorym urzadzenia zalezne zdaza przed terminem.
+
+        Bez tego ograniczenia pralka planowana pod wlasny termin konczylaby tuz przed nim,
+        a suszarka, ktora moze ruszyc dopiero po praniu, przekraczalaby swoj.
+        """
+        limits = [
+            child_deadline - timedelta(minutes=child.duration_minutes)
+            for child in pending
+            if child.parent is device and (child_deadline := child.deadline()) is not None
+        ]
+        return min(limits, default=None)
 
     @staticmethod
     def _parent_release(
@@ -277,17 +298,22 @@ class PriceAwareRuleStrategy:
             self._charger_plans[device.id] = device.current_deadline
             if windows:
                 self._table.release(device.id)
-                for start, end in windows:
-                    self._table.reserve_window(device.id, start, end, device.config.max_power_kw)
-                commands.append(
-                    Command(device.id, Actions.SET_CHARGE_WINDOWS, {"windows": windows})
-                )
+                for start, end, power_kw in windows:
+                    self._table.reserve_window(device.id, start, end, power_kw)
+                merged = merge_windows([(start, end) for start, end, _ in windows])
+                commands.append(Command(device.id, Actions.SET_CHARGE_WINDOWS, {"windows": merged}))
         return commands
 
     def _select_charge_windows(
         self, ctx: ControlContext, device: InterruptibleCharger
-    ) -> list[tuple[datetime, datetime]]:
-        """Wybiera najtansze godziny pokrywajace zapotrzebowanie na energie."""
+    ) -> list[tuple[datetime, datetime, float]]:
+        """Wybiera najtansze godziny pokrywajace zapotrzebowanie na energie.
+
+        Zwraca okna wraz z moca, ktora ladowarka w nich dostanie. W godzinie, w ktorej
+        przylacze jest czesciowo zajete, uklad zarzadzania moca i tak ograniczy ladowanie
+        do pozostalej mocy - liczenie jej jako pelnej godziny ladowania prowadziloby do
+        niedotrzymania terminu przy duzym wallboxie na niewielkim przylaczu.
+        """
         minutes_needed = device.minutes_needed()
         if minutes_needed <= 0.0:
             return []
@@ -308,7 +334,8 @@ class PriceAwareRuleStrategy:
         # Sortowanie po cenie; przy remisie wybieramy godzine wczesniejsza.
         slots.sort(key=lambda item: (item[0], item[1]))
 
-        chosen: list[tuple[datetime, datetime]] = []
+        max_kw = device.config.max_power_kw
+        chosen: list[tuple[datetime, datetime, float]] = []
         accumulated = 0.0
 
         for _, _, slot_start, slot_end in slots:
@@ -318,17 +345,18 @@ class PriceAwareRuleStrategy:
             if minutes <= 0:
                 continue
             offset = int((slot_start - curve.start).total_seconds() // 60)
-            profile = [device.config.max_power_kw] * minutes
-            if not self._table.fits(reserved, profile, offset):
+            power_kw = self._available_charge_kw(reserved, offset, minutes, device)
+            if power_kw <= 0.0:
                 continue
-            _apply_to_reserved(reserved, profile, offset)
-            chosen.append((slot_start, slot_end))
-            accumulated += minutes
+            _apply_to_reserved(reserved, [power_kw] * minutes, offset)
+            chosen.append((slot_start, slot_end, power_kw))
+            # Zapotrzebowanie jest wyrazone w minutach ladowania pelna moca.
+            accumulated += minutes * power_kw / max_kw
 
         if accumulated < minutes_needed:
             # Limit mocy nie pozwolil zebrac dosc czasu - dobieramy pozostale godziny,
             # bo dotrzymanie terminu jest wazniejsze niz idealny rozklad obciazenia.
-            selected = set(chosen)
+            selected = {(start, end) for start, end, _ in chosen}
             for _, _, slot_start, slot_end in slots:
                 if accumulated >= minutes_needed:
                     break
@@ -337,10 +365,29 @@ class PriceAwareRuleStrategy:
                 minutes = int((slot_end - slot_start).total_seconds() // 60)
                 if minutes <= 0:
                     continue
-                chosen.append((slot_start, slot_end))
+                chosen.append((slot_start, slot_end, max_kw))
                 accumulated += minutes
 
-        return merge_windows(chosen)
+        return chosen
+
+    def _available_charge_kw(
+        self,
+        reserved: list[float],
+        offset: int,
+        minutes: int,
+        device: InterruptibleCharger,
+    ) -> float:
+        """Moc ladowania mozliwa w calym oknie przy zachowaniu limitu przylacza.
+
+        Ponizej minimalnej mocy ladowarki (6 A dla samochodu) ladowanie nie jest mozliwe,
+        wiec takie okno nie wnosi nic do pokrycia zapotrzebowania.
+        """
+        window = reserved[max(0, offset) : max(0, offset + minutes)]
+        peak_kw = max(window, default=0.0)
+        power_kw = min(device.config.max_power_kw, self._table.limit_kw - peak_kw)
+        if power_kw < max(device.config.min_power_kw, CHARGE_POWER_EPSILON_KW):
+            return 0.0
+        return power_kw
 
     # ------------------------------------------------------------------
     # 3. Bufory termiczne
@@ -426,7 +473,8 @@ class PriceAwareRuleStrategy:
         coldest = min(sample.temperature_c for sample in forecast)
         building = ctx.world.scenario.building
         required_kw = device.ua_kw_per_k * (building.base_setpoint_c - coldest)
-        return required_kw <= device.config.max_thermal_kw * CAPACITY_RESERVE_RATIO
+        capacity_kw = device.config.max_thermal_at(coldest)
+        return required_kw <= capacity_kw * CAPACITY_RESERVE_RATIO
 
     def _recently_active(self, device_id: str, running_minutes: float) -> bool:
         """Czy urzadzenie HVAC pracowalo w ostatnich godzinach.

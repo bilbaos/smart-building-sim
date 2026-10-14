@@ -86,6 +86,8 @@ def uncontrolled_load_forecast(
     performance = HeatPumpPerformance(
         supply_temp_c=devices.heat_pump.supply_temp_c,
         carnot_efficiency=devices.heat_pump.carnot_efficiency,
+        cop_min=devices.heat_pump.cop_min,
+        cop_max=devices.heat_pump.cop_max,
     )
     ua_kw_per_k = building.heat_loss_kw_per_k + building.ventilation_kw_per_k
 
@@ -101,8 +103,10 @@ def uncontrolled_load_forecast(
         heat_pump = devices.heat_pump
         if heat_pump.enabled and sample.temperature_c < heat_pump.heating_limit_temp_c:
             thermal_kw = max(0.0, ua_kw_per_k * (building.base_setpoint_c - sample.temperature_c))
-            thermal_kw = min(thermal_kw, heat_pump.max_thermal_kw)
-            estimate += performance.electrical_power_kw(thermal_kw, sample.temperature_c)
+            compressor_kw = min(thermal_kw, heat_pump.max_thermal_at(sample.temperature_c))
+            backup_kw = min(heat_pump.backup_heater_kw, thermal_kw - compressor_kw)
+            estimate += performance.electrical_power_kw(compressor_kw, sample.temperature_c)
+            estimate += backup_kw
 
         cooler = devices.air_conditioner
         if cooler.enabled and sample.temperature_c > cooler.cooling_limit_temp_c:

@@ -180,9 +180,14 @@ class InterruptibleCharger(Device):
         Uklad zarzadzania moca dziala na poziomie instalacji, wiec ograniczenie dotyczy
         takze ladowania awaryjnego - bezpiecznik jest nadrzedny wobec terminu. Skutek
         takiego ograniczenia widac potem w metryce niedostarczonej energii.
+
+        Ladowarka nie schodzi ponizej ``min_power_kw``: jesli dopuszczalna moc jest
+        mniejsza, ladowanie zostaje w tym kroku wstrzymane.
         """
         previous = self.last_power_kw
         target = max(0.0, min(previous, target_kw))
+        if target < self.config.min_power_kw:
+            target = 0.0
         shed = previous - target
         if shed <= 1e-9:
             return previous
@@ -243,6 +248,7 @@ class InterruptibleCharger(Device):
             "target_kwh": round(self.target_kwh, 3),
             "remaining_kwh": round(self.remaining_kwh, 3),
             "max_power_kw": self.config.max_power_kw,
+            "min_power_kw": self.config.min_power_kw,
             "capacity_kwh": self.config.capacity_kwh,
             "windows": [{"start": start, "end": end} for start, end in sorted(self.windows)],
             "free_charging": self.free_charging,

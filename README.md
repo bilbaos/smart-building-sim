@@ -117,7 +117,7 @@ ostatnie sluza jako punkt odniesienia dla oceny samego przejscia na taryfe wielo
 
 ```bash
 cd backend
-python -m pytest              # 155 testow
+python -m pytest              # 170 testow
 python -m ruff check .
 python -m mypy app scripts
 

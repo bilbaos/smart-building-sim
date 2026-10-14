@@ -2,9 +2,13 @@ id: house_pv
 name: Dom 140 m2 z instalacja PV i magazynem energii
 description: >-
   Wariant scenariusza referencyjnego rozszerzony o instalacje fotowoltaiczna 6 kWp
-  i magazyn energii 10 kWh. Pozwala zbadac, jak optymalizacja cenowa laczy sie z
-  maksymalizacja autokonsumpcji energii z wlasnego zrodla.
+  (Jinko Tiger Neo, falownik hybrydowy Fronius Symo GEN24) i magazyn energii BYD
+  10,2 kWh. Pozwala zbadac, jak optymalizacja cenowa laczy sie z maksymalizacja
+  autokonsumpcji energii z wlasnego zrodla.
 default_tariff_id: tauron_g13s
+
+# Urzadzenia AGD, pompa ciepla, zasobnik CWU, klimatyzator i wallbox sa takie same jak
+# w scenariuszu referencyjnym - zrodla parametrow opisano w default.yaml i docs/modele.md.
 
 location:
   name: Krakow
@@ -44,106 +48,146 @@ grid:
 devices:
   shiftables:
     - id: washing_machine
-      name: Pralka
+      name: Pralka Bosch Serie 6 WGH24409PL
       room: lazienka
       icon: washing-machine
+      standby_kw: 0.002
+      delay_start_kw: 0.002
       phases:
-        - { name: napelnianie i grzanie wody, minutes: 30, power_kw: 2.0 }
-        - { name: pranie zasadnicze, minutes: 60, power_kw: 0.2 }
-        - { name: plukanie, minutes: 15, power_kw: 0.15 }
-        - { name: wirowanie, minutes: 15, power_kw: 0.5 }
+        - { name: napelnianie i namaczanie, minutes: 10, power_kw: 0.03 }
+        - { name: grzanie wody do 35 C, minutes: 12, power_kw: 2.2 }
+        - { name: pranie zasadnicze, minutes: 130, power_kw: 0.05 }
+        - { name: plukanie, minutes: 50, power_kw: 0.05 }
+        - { name: wirowanie 1400 obr/min, minutes: 26, power_kw: 0.285 }
 
     - id: dryer
-      name: Suszarka
+      name: Suszarka Bosch Serie 6 WRB247CXPL (pompa ciepla)
       room: lazienka
       icon: tumble-dryer
       depends_on: washing_machine
       internal_gain_ratio: 0.85
+      standby_kw: 0.002
+      delay_start_kw: 0.004
       phases:
-        - { name: nagrzewanie, minutes: 15, power_kw: 2.5 }
-        - { name: suszenie, minutes: 60, power_kw: 2.2 }
-        - { name: chlodzenie, minutes: 15, power_kw: 0.3 }
+        - { name: rozruch sprezarki, minutes: 20, power_kw: 0.25 }
+        - { name: suszenie pompa ciepla, minutes: 230, power_kw: 0.18 }
+        - { name: schladzanie i ochrona przed zagnieceniami, minutes: 15, power_kw: 0.065 }
 
     - id: dishwasher
-      name: Zmywarka
+      name: Zmywarka Bosch Serie 6 SMS6ECI12E
       room: kuchnia
       icon: dishwasher
+      standby_kw: 0.002
+      delay_start_kw: 0.004
       phases:
-        - { name: grzanie wody, minutes: 35, power_kw: 1.5 }
-        - { name: mycie, minutes: 55, power_kw: 0.1 }
-        - { name: grzanie plukania, minutes: 25, power_kw: 1.2 }
-        - { name: suszenie, minutes: 35, power_kw: 0.25 }
+        - { name: plukanie wstepne, minutes: 14, power_kw: 0.035 }
+        - { name: grzanie mycia zasadniczego, minutes: 7, power_kw: 2.3 }
+        - { name: mycie zasadnicze, minutes: 70, power_kw: 0.035 }
+        - { name: plukanie posrednie, minutes: 20, power_kw: 0.035 }
+        - { name: grzanie plukania nablyszczajacego, minutes: 5, power_kw: 2.3 }
+        - { name: plukanie nablyszczajace, minutes: 14, power_kw: 0.035 }
+        - { name: suszenie kondensacyjne, minutes: 140, power_kw: 0.006 }
 
     - id: roomba
-      name: Odkurzacz Roomba
+      name: Odkurzacz iRobot Roomba Combo j7+
       room: salon
       icon: robot-vacuum
       prefer_absent: true
+      standby_kw: 0.003
       phases:
-        - { name: sprzatanie, minutes: 60, power_kw: 0.04 }
-        - { name: ladowanie stacji, minutes: 120, power_kw: 0.03 }
+        - { name: sprzatanie (zasilanie z akumulatora), minutes: 75, power_kw: 0.003 }
+        - { name: ladowanie akumulatora w stacji, minutes: 150, power_kw: 0.03 }
 
   chargers:
     - id: ev_charger
-      name: Wallbox (samochod elektryczny)
+      name: Wallbox Zaptec Go 2 (VW ID.3)
       room: garaz
       icon: ev-charger
-      capacity_kwh: 60.0
-      max_power_kw: 7.4
-      efficiency: 0.92
+      capacity_kwh: 58.0
+      max_power_kw: 11.0
+      min_power_kw: 4.14
+      efficiency: 0.935
       initial_soc_ratio: 0.45
       internal_gain_ratio: 0.0
 
     - id: smart_plugs
-      name: Inteligentne gniazdka
+      name: Inteligentne gniazdka (rower elektryczny, laptopy)
       room: dom
       icon: smart-plug
-      capacity_kwh: 2.6
-      max_power_kw: 0.6
-      efficiency: 0.9
+      capacity_kwh: 1.0
+      max_power_kw: 0.35
+      efficiency: 0.88
       initial_soc_ratio: 0.3
       internal_gain_ratio: 0.1
 
   heat_pump:
     enabled: true
-    max_thermal_kw: 6.0
-    min_thermal_kw: 1.2
+    name: Pompa ciepla Panasonic Aquarea T-CAP 9 kW
+    max_thermal_kw: 9.0
+    capacity_curve:
+      - { outdoor_temp_c: -20.0, max_thermal_kw: 9.0 }
+      - { outdoor_temp_c: 25.0, max_thermal_kw: 9.0 }
+    min_thermal_kw: 5.4
+    supply_temp_c: 35.0
+    carnot_efficiency: 0.436
+    cop_min: 1.4
+    cop_max: 6.5
+    standby_kw: 0.009
+    backup_heater_kw: 3.0
 
   dhw:
     enabled: true
-    volume_l: 200.0
-    heater_kw: 2.0
+    name: Zasobnik CWU Galmet SGW(S) Maxi 250
+    volume_l: 243.0
+    heater_kw: 3.0
     heated_by_heat_pump: true
+    standing_loss_w_per_k: 1.02
 
   air_conditioner:
     enabled: true
-    max_cooling_kw: 3.5
+    name: Klimatyzator Daikin Perfera FTXM35R
+    max_cooling_kw: 3.4
+    eer: 8.7
 
   blinds:
     enabled: true
 
   lighting:
     enabled: true
+    name: Oswietlenie Philips Hue
+    rated_kw: 0.22
 
   base_load:
     enabled: true
+    always_on_kw: 0.10
+    fridge_kw: 0.03
+    fridge_duty_cycle: 0.33
+    fridge_period_minutes: 60
 
+  # 14 modulow Jinko Tiger Neo JKM430N-54HL4R-V (430 Wp) = 6,02 kWp, falownik Fronius
+  # Symo GEN24 6.0 Plus. PVGIS (Krakow, 35 st., azymut 180, straty systemu 14 %):
+  # 1082,6 kWh/kWp/rok, co przy napromieniowaniu plaszczyzny modulow odpowiada PR ~0,80.
   pv:
     enabled: true
-    name: Instalacja PV 6 kWp
-    peak_kw: 6.0
+    name: Instalacja PV 6 kWp (Jinko Tiger Neo + Fronius GEN24)
+    peak_kw: 6.02
     tilt_deg: 35.0
     azimuth_deg: 180.0
-    performance_ratio: 0.82
+    performance_ratio: 0.80
 
+  # BYD Battery-Box Premium HVS 10.2 - 10,24 kWh. Moc ladowania i rozladowania ograniczona
+  # falownikiem GEN24 6.0 do 6 kW. Sam akumulator: sprawnosc cyklu >= 0,96 (karta BYD),
+  # rozladowanie do AC > 97 % dla 4 modulow (HTW Berlin, Stromspeicher-Inspektion 2025).
+  # Sprawnosc cyklu AC-AC calego systemu 0,975 x 0,96 x 0,97 = ~0,90 [szac.].
+  # Dolny poziom SOC 5 % (wymaganie BYD wg HTW).
   battery:
     enabled: true
-    name: Magazyn energii 10 kWh
-    capacity_kwh: 10.0
-    max_charge_kw: 3.5
-    max_discharge_kw: 3.5
+    name: Magazyn energii BYD HVS 10.2
+    capacity_kwh: 10.24
+    max_charge_kw: 6.0
+    max_discharge_kw: 6.0
     round_trip_efficiency: 0.90
-    min_soc_ratio: 0.10
+    min_soc_ratio: 0.05
     initial_soc_ratio: 0.30
 
 requests:
@@ -175,7 +219,7 @@ requests:
       plug_in_hour: 17.5
       deadline_hour: 7.0
       deadline_next_day: true
-      energy_kwh: 12.0
+      energy_kwh: 10.2
       weekdays: [0, 1, 2, 3, 4]
       probability: 0.85
 
@@ -183,5 +227,5 @@ requests:
       plug_in_hour: 20.0
       deadline_hour: 7.0
       deadline_next_day: true
-      energy_kwh: 1.2
+      energy_kwh: 0.6
       probability: 0.9

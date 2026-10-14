@@ -178,7 +178,9 @@ class BatteryDevice(Device):
         if self.mode is BatteryMode.PRICE_ARBITRAGE and self._in_window(
             self.charge_windows, ctx.now
         ):
-            charge_kw = self._max_charge_kw(ctx.step_hours)
+            # Falownik mierzy pobor na przylaczu i laduje z sieci tylko pozostala moca.
+            headroom_kw = max(0.0, ctx.grid_limit_kw - ctx.net_load_kw)
+            charge_kw = min(self._max_charge_kw(ctx.step_hours), headroom_kw)
         elif surplus_kw > 0.0:
             charge_kw = min(surplus_kw, self._max_charge_kw(ctx.step_hours))
         elif deficit_kw > 0.0:

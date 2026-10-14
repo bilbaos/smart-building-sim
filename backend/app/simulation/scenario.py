@@ -125,6 +125,10 @@ class ShiftableApplianceConfig(BaseModel):
     prefer_absent: bool = False
     # Udzial energii elektrycznej zamienianej na cieplo wewnetrzne budynku.
     internal_gain_ratio: float = 0.7
+    # Pobor poza cyklem wg rozporzadzen ekoprojektu (dane EPREL): czuwanie z aktywna
+    # siecia oraz tryb opoznionego startu, w ktorym urzadzenie czeka na zaplanowana godzine.
+    standby_kw: float = Field(default=0.0, ge=0.0)
+    delay_start_kw: float = Field(default=0.0, ge=0.0)
 
     @field_validator("phases")
     @classmethod
@@ -152,16 +156,36 @@ class ChargerConfig(BaseModel):
     enabled: bool = True
     capacity_kwh: float = Field(gt=0.0)
     max_power_kw: float = Field(gt=0.0)
+    # Najmniejsza moc, przy ktorej ladowanie moze trwac. Dla samochodu wynika z dolnej
+    # granicy pradu wg IEC 61851 (6 A); ograniczenie ponizej niej wstrzymuje ladowanie.
+    min_power_kw: float = Field(default=0.0, ge=0.0)
     efficiency: float = Field(default=0.92, gt=0.0, le=1.0)
     initial_soc_ratio: float = Field(default=0.4, ge=0.0, le=1.0)
     internal_gain_ratio: float = 0.05
+
+    @model_validator(mode="after")
+    def _validate_power_range(self) -> ChargerConfig:
+        if self.min_power_kw > self.max_power_kw:
+            raise ValueError("min_power_kw nie moze przekraczac max_power_kw")
+        return self
+
+
+class CapacityPoint(BaseModel):
+    """Punkt krzywej mocy grzewczej pompy ciepla z karty katalogowej."""
+
+    outdoor_temp_c: float
+    max_thermal_kw: float = Field(gt=0.0)
 
 
 class HeatPumpConfig(BaseModel):
     enabled: bool = True
     name: str = "Pompa ciepla"
     room: str = "kotlownia"
+    # Moc maksymalna stosowana, gdy krzywa ``capacity_curve`` nie jest podana.
     max_thermal_kw: float = 6.0
+    # Maksymalna moc grzewcza w funkcji temperatury zewnetrznej (przy zasilaniu
+    # ``supply_temp_c``). Miedzy punktami interpolacja liniowa, poza nimi wartosc skrajna.
+    capacity_curve: list[CapacityPoint] = Field(default_factory=list)
     min_thermal_kw: float = 1.2
     supply_temp_c: float = 35.0
     # Sprawnosc wzgledem obiegu Carnota - typowo 0,40-0,50 dla nowoczesnych pomp.
@@ -170,10 +194,31 @@ class HeatPumpConfig(BaseModel):
     cop_max: float = 5.0
     hysteresis_k: float = 0.4
     standby_kw: float = 0.02
+    # Grzalka elektryczna (COP = 1) pokrywajaca straty, ktorych sprezarka nie nadaza pokryc.
+    backup_heater_kw: float = Field(default=0.0, ge=0.0)
     # Powyzej tej temperatury zewnetrznej ogrzewanie jest wylaczone (koniec sezonu grzewczego).
     heating_limit_temp_c: float = 17.0
     # Czas, w ktorym pompa ma zlikwidowac deficyt temperatury - steruje modulacja mocy.
     recovery_time_hours: float = 0.5
+
+    @field_validator("capacity_curve")
+    @classmethod
+    def _sort_curve(cls, value: list[CapacityPoint]) -> list[CapacityPoint]:
+        return sorted(value, key=lambda point: point.outdoor_temp_c)
+
+    def max_thermal_at(self, outdoor_temp_c: float) -> float:
+        """Maksymalna moc grzewcza sprezarki przy danej temperaturze zewnetrznej."""
+        curve = self.capacity_curve
+        if not curve:
+            return self.max_thermal_kw
+        if outdoor_temp_c <= curve[0].outdoor_temp_c:
+            return curve[0].max_thermal_kw
+        for lower, upper in zip(curve, curve[1:], strict=False):
+            if outdoor_temp_c <= upper.outdoor_temp_c:
+                span = upper.outdoor_temp_c - lower.outdoor_temp_c
+                ratio = (outdoor_temp_c - lower.outdoor_temp_c) / span if span > 0 else 1.0
+                return lower.max_thermal_kw + ratio * (upper.max_thermal_kw - lower.max_thermal_kw)
+        return curve[-1].max_thermal_kw
 
 
 class DHWTankConfig(BaseModel):

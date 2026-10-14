@@ -103,6 +103,7 @@ def context(
     cooking: bool = False,
     bus: ThermalBus | None = None,
     net_load_kw: float = 0.0,
+    grid_limit_kw: float = float("inf"),
 ) -> DeviceContext:
     return DeviceContext(
         now=moment,
@@ -128,6 +129,7 @@ def context(
             outdoor_temp_c if outdoor_running_mean_c is None else outdoor_running_mean_c
         ),
         net_load_kw=net_load_kw,
+        grid_limit_kw=grid_limit_kw,
     )
 
 
@@ -297,6 +299,34 @@ class TestShiftableAppliance:
 
         assert bus.internal_gain_kw == pytest.approx(power * 0.5)
 
+    def test_delay_start_draw_while_waiting_for_planned_start(self) -> None:
+        device = ShiftableAppliance(washer_config(standby_kw=0.002, delay_start_kw=0.004))
+        device.request_cycle(appliance_request(device.id))
+        pending = run_minutes(device, 3)
+        planned = START + timedelta(minutes=13)
+        device.apply(Command(device.id, Actions.SCHEDULE, {"start": planned}))
+
+        powers = [
+            device.step(context(START + timedelta(minutes=offset))) for offset in range(3, 14)
+        ]
+
+        assert pending == [pytest.approx(0.002)] * 3
+        assert powers[:10] == [pytest.approx(0.004)] * 10
+        assert powers[10] == pytest.approx(1.8)
+
+    def test_returns_to_network_standby_after_cycle(self) -> None:
+        config = washer_config(standby_kw=0.002, delay_start_kw=0.004)
+        device = ShiftableAppliance(config)
+        device.request_cycle(appliance_request(device.id))
+        device.apply(Command(device.id, Actions.START))
+
+        powers = run_minutes(device, config.duration_minutes + 5)
+
+        assert sum(powers[: config.duration_minutes]) / 60.0 == pytest.approx(
+            config.cycle_energy_kwh, rel=1e-9
+        )
+        assert powers[config.duration_minutes :] == [pytest.approx(0.002)] * 5
+
 
 # ----------------------------------------------------------------------
 # Odbiorniki przerywalne
@@ -407,6 +437,35 @@ class TestInterruptibleCharger:
 
         assert device.curtailment_rank() == 1
 
+    def test_curtailment_below_minimum_current_pauses_charging(self) -> None:
+        """Samochod nie laduje sie ponizej 6 A - zbyt male ograniczenie wstrzymuje sesje."""
+        device = InterruptibleCharger(charger_config(min_power_kw=1.4))
+        device.request_charge(charge_request(device.id, 10.0))
+        device.apply(Command(device.id, Actions.START))
+
+        ctx = context(START)
+        device.step(ctx)
+        soc_before_step = device.soc_kwh - 7.4 / 60.0
+        after = device.curtail(1.0, ctx)
+
+        assert after == 0.0
+        assert device.state is DeviceState.SCHEDULED
+        assert device.soc_kwh == pytest.approx(soc_before_step)
+
+    def test_curtailment_above_minimum_current_keeps_charging(self) -> None:
+        device = InterruptibleCharger(charger_config(min_power_kw=1.4))
+        device.request_charge(charge_request(device.id, 10.0))
+        device.apply(Command(device.id, Actions.START))
+
+        ctx = context(START)
+        device.step(ctx)
+
+        assert device.curtail(2.0, ctx) == pytest.approx(2.0)
+
+    def test_minimum_power_cannot_exceed_maximum(self) -> None:
+        with pytest.raises(ValueError):
+            charger_config(min_power_kw=8.0)
+
 
 # ----------------------------------------------------------------------
 # Urzadzenia termiczne
@@ -463,6 +522,69 @@ class TestHeatPumpDevice:
         device.step(context(outdoor_temp_c=-20.0, indoor_temp_c=15.0, bus=bus))
 
         assert bus.hvac_thermal_kw == pytest.approx(4.0)
+
+    def test_capacity_curve_is_interpolated_and_clamped(self) -> None:
+        config = HeatPumpConfig(
+            capacity_curve=[
+                {"outdoor_temp_c": 7.0, "max_thermal_kw": 9.0},
+                {"outdoor_temp_c": -7.0, "max_thermal_kw": 7.0},
+            ]
+        )
+
+        assert config.max_thermal_at(0.0) == pytest.approx(8.0)
+        assert config.max_thermal_at(-20.0) == pytest.approx(7.0)
+        assert config.max_thermal_at(15.0) == pytest.approx(9.0)
+
+    def test_compressor_follows_capacity_curve(self) -> None:
+        config = HeatPumpConfig(
+            capacity_curve=[
+                {"outdoor_temp_c": -7.0, "max_thermal_kw": 5.0},
+                {"outdoor_temp_c": 7.0, "max_thermal_kw": 9.0},
+            ]
+        )
+        device = HeatPumpDevice(config, BuildingConfig())
+        bus = ThermalBus()
+
+        device.step(context(outdoor_temp_c=-10.0, indoor_temp_c=21.0, bus=bus))
+
+        assert bus.hvac_thermal_kw == pytest.approx(5.0)
+        assert device.last_backup_kw == 0.0
+
+    def test_backup_heater_covers_losses_beyond_capacity(self) -> None:
+        building = BuildingConfig()
+        config = HeatPumpConfig(max_thermal_kw=6.0, backup_heater_kw=3.0)
+        device = HeatPumpDevice(config, building)
+        bus = ThermalBus()
+        outdoor, indoor = -15.0, 21.0
+
+        electrical = device.step(context(outdoor_temp_c=outdoor, indoor_temp_c=indoor, bus=bus))
+
+        losses = device.ua_kw_per_k * (indoor - outdoor)
+        assert device.last_backup_kw == pytest.approx(min(3.0, losses - 6.0))
+        assert bus.hvac_thermal_kw == pytest.approx(6.0 + device.last_backup_kw)
+        assert electrical == pytest.approx(
+            6.0 / device.last_cop + device.last_backup_kw + config.standby_kw
+        )
+
+    def test_backup_heater_is_not_used_for_fast_preheating(self) -> None:
+        """Podniesienie nastawy przy zapasie mocy sprezarki nie wlacza grzalki (COP = 1)."""
+        config = HeatPumpConfig(max_thermal_kw=6.0, backup_heater_kw=3.0)
+        device = HeatPumpDevice(config, BuildingConfig())
+        device.apply(Command(device.id, Actions.SET_SETPOINT, {"setpoint_c": 23.0}))
+
+        device.step(context(outdoor_temp_c=5.0, indoor_temp_c=21.5))
+
+        assert device.state is DeviceState.HEATING
+        assert device.last_backup_kw == 0.0
+
+    def test_backup_heater_recovers_comfort_violation(self) -> None:
+        building = BuildingConfig(comfort_min_c=20.0)
+        config = HeatPumpConfig(max_thermal_kw=6.0, backup_heater_kw=3.0)
+        device = HeatPumpDevice(config, building)
+
+        device.step(context(outdoor_temp_c=5.0, indoor_temp_c=19.0))
+
+        assert device.last_backup_kw == pytest.approx(3.0)
 
 
 class TestAirConditionerDevice:
@@ -684,6 +806,24 @@ class TestGenerationDevices:
 
         assert inside > 0.0
         assert outside == 0.0
+
+    def test_arbitrage_charging_respects_the_grid_limit(self) -> None:
+        config = BatteryConfig(enabled=True, initial_soc_ratio=0.3, max_charge_kw=6.0)
+        device = BatteryDevice(config)
+        window = (START, START + timedelta(hours=2))
+        device.apply(
+            Command(
+                device.id,
+                Actions.SET_BATTERY_MODE,
+                {"mode": BatteryMode.PRICE_ARBITRAGE.value, "charge_windows": [window]},
+            )
+        )
+
+        partial = device.step(context(START, net_load_kw=8.0, grid_limit_kw=11.0))
+        blocked = device.step(context(START, net_load_kw=11.5, grid_limit_kw=11.0))
+
+        assert partial == pytest.approx(3.0)
+        assert blocked == 0.0
 
     def test_discharge_respects_minimum_state_of_charge(self) -> None:
         config = BatteryConfig(enabled=True, capacity_kwh=10.0, initial_soc_ratio=0.1)

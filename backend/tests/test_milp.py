@@ -58,7 +58,7 @@ def appliance(device_id: str, minutes: int, power_kw: float) -> ShiftableApplian
     )
 
 
-def charger(device_id: str, power_kw: float) -> InterruptibleCharger:
+def charger(device_id: str, power_kw: float, min_power_kw: float = 0.0) -> InterruptibleCharger:
     return InterruptibleCharger(
         ChargerConfig.model_validate(
             {
@@ -66,6 +66,7 @@ def charger(device_id: str, power_kw: float) -> InterruptibleCharger:
                 "name": device_id,
                 "capacity_kwh": 60.0,
                 "max_power_kw": power_kw,
+                "min_power_kw": min_power_kw,
                 "efficiency": 1.0,
             }
         )
@@ -215,8 +216,12 @@ class TestScheduleModel:
         assert windows[0][1] - windows[0][0] == timedelta(minutes=30)
 
     def test_charging_yields_the_slot_to_an_appliance(self) -> None:
-        """Przy ciasnym limicie mocy tanszy kwadrans dostaje odbiornik, ktory zyska wiecej."""
-        device = charger("wallbox", 7.0)
+        """Przy ciasnym limicie mocy tanszy kwadrans dostaje odbiornik, ktory zyska wiecej.
+
+        Po starcie cyklu zostaje 5 kW, a ladowarka nie moze pracowac ponizej 6 kW, wiec
+        ladowanie w tym kwadransie jest niemozliwe.
+        """
+        device = charger("wallbox", 7.0, min_power_kw=6.0)
         charge = charge_task(device, minutes_needed=15.0, slot_prices={1: 0.2, 4: 0.25})
         cycle = appliance_task(
             appliance("piekarnik", SLOT_MINUTES, 3.0),
@@ -228,6 +233,41 @@ class TestScheduleModel:
 
         assert slot_of(schedule.appliance_starts["piekarnik"]) == 1
         assert [slot_of(start) for start, _ in schedule.charge_windows["wallbox"]] == [4]
+
+    def test_charging_uses_the_power_left_by_an_appliance(self) -> None:
+        """Bez dolnego limitu mocy ladowarka bierze w tanszym kwadransie moc pozostala."""
+        device = charger("wallbox", 7.0)
+        charge = charge_task(device, minutes_needed=15.0, slot_prices={1: 0.2, 4: 0.25})
+        cycle = appliance_task(
+            appliance("piekarnik", SLOT_MINUTES, 3.0),
+            slot_costs={1: 0.2, 4: 2.0},
+            power_kw=3.0,
+        )
+
+        schedule = solve(appliance_tasks=[cycle], charge_tasks=[charge], limit_kw=8.0)
+        power_by_slot = {
+            slot_of(start): power_kw for start, _, power_kw in schedule.charge_power["wallbox"]
+        }
+        delivered_kwh = sum(power_kw * SLOT_MINUTES / 60.0 for power_kw in power_by_slot.values())
+
+        assert slot_of(schedule.appliance_starts["piekarnik"]) == 1
+        assert power_by_slot[1] == pytest.approx(5.0)
+        assert delivered_kwh == pytest.approx(7.0 * 15.0 / 60.0)
+
+    def test_full_power_charger_shares_a_partially_occupied_connection(self) -> None:
+        """Wallbox o mocy rownej przylaczu laduje moca pozostala, zamiast przekraczac limit."""
+        device = charger("wallbox", 11.0, min_power_kw=4.14)
+        task = charge_task(device, minutes_needed=30.0, slot_prices={0: 0.5, 1: 0.5, 2: 0.5})
+        reserved = [3.0] * SLOTS
+
+        schedule = solve(charge_tasks=[task], limit_kw=11.0, reserved_kw=reserved)
+        delivered_kwh = sum(
+            power_kw * (end - start).total_seconds() / 3600.0
+            for start, end, power_kw in schedule.charge_power["wallbox"]
+        )
+
+        assert all(power_kw <= 8.0 + 1e-6 for _, _, power_kw in schedule.charge_power["wallbox"])
+        assert delivered_kwh == pytest.approx(11.0 * 30.0 / 60.0)
 
     def test_reserved_load_is_deducted_from_the_limit(self) -> None:
         reserved = [0.0] * SLOTS

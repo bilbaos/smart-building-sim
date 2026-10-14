@@ -11,11 +11,12 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 | --- | --- | --- |
 | Taryfa: strefy, sezony, typy dni, oplaty | `backend/tests/test_tariff.py` | 21 |
 | Modele fizyczne: zasobnik CWU, pompa ciepla, model RC | `backend/tests/test_thermal_models.py` | 19 |
-| Maszyny stanow urzadzen | `backend/tests/test_devices.py` | 46 |
+| Maszyny stanow urzadzen | `backend/tests/test_devices.py` | 57 |
 | Silnik, powtarzalnosc, uczciwosc porownania, warstwa serwisu | `backend/tests/test_simulation.py` | 22 |
 | Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 33 |
-| Model MILP i strategia go uzywajaca | `backend/tests/test_milp.py` | 14 |
-| **Backend razem** | | **155** |
+| Model MILP i strategia go uzywajaca | `backend/tests/test_milp.py` | 16 |
+| Planer regulowy: terminy urzadzen zaleznych, okna ladowania | `backend/tests/test_rule_based.py` | 2 |
+| **Backend razem** | | **170** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
 | Sklep stanu przebiegu na zywo | `frontend/tests/store.test.ts` | 5 |
 | Kafelek urzadzenia | `frontend/tests/DeviceTile.test.tsx` | 6 |

@@ -43,39 +43,53 @@ grid:
   connection_limit_kw: 7.0
   allow_export: false
 
+# Pralka, zmywarka, odkurzacz i lodowka to te same modele co w scenariuszu referencyjnym
+# (zrodla w default.yaml i docs/modele.md). Podgrzewacz CWU i gniazdka sa parametrami
+# ogolnymi, bez dobranego modelu rynkowego.
+
 devices:
   shiftables:
     - id: washing_machine
-      name: Pralka
+      name: Pralka Bosch Serie 6 WGH24409PL
       room: lazienka
       icon: washing-machine
       internal_gain_ratio: 0.7
+      standby_kw: 0.002
+      delay_start_kw: 0.002
       phases:
-        - { name: napelnianie i grzanie wody, minutes: 25, power_kw: 1.9 }
-        - { name: pranie zasadnicze, minutes: 55, power_kw: 0.2 }
-        - { name: plukanie, minutes: 15, power_kw: 0.15 }
-        - { name: wirowanie, minutes: 15, power_kw: 0.45 }
+        - { name: napelnianie i namaczanie, minutes: 10, power_kw: 0.03 }
+        - { name: grzanie wody do 35 C, minutes: 12, power_kw: 2.2 }
+        - { name: pranie zasadnicze, minutes: 130, power_kw: 0.05 }
+        - { name: plukanie, minutes: 50, power_kw: 0.05 }
+        - { name: wirowanie 1400 obr/min, minutes: 26, power_kw: 0.285 }
 
     - id: dishwasher
-      name: Zmywarka
+      name: Zmywarka Bosch Serie 6 SMS6ECI12E
       room: kuchnia
       icon: dishwasher
       internal_gain_ratio: 0.75
+      standby_kw: 0.002
+      delay_start_kw: 0.004
       phases:
-        - { name: grzanie wody, minutes: 30, power_kw: 1.4 }
-        - { name: mycie, minutes: 50, power_kw: 0.1 }
-        - { name: grzanie plukania, minutes: 20, power_kw: 1.1 }
-        - { name: suszenie, minutes: 30, power_kw: 0.2 }
+        - { name: plukanie wstepne, minutes: 14, power_kw: 0.035 }
+        - { name: grzanie mycia zasadniczego, minutes: 7, power_kw: 2.3 }
+        - { name: mycie zasadnicze, minutes: 70, power_kw: 0.035 }
+        - { name: plukanie posrednie, minutes: 20, power_kw: 0.035 }
+        - { name: grzanie plukania nablyszczajacego, minutes: 5, power_kw: 2.3 }
+        - { name: plukanie nablyszczajace, minutes: 14, power_kw: 0.035 }
+        - { name: suszenie kondensacyjne, minutes: 140, power_kw: 0.006 }
 
+    # Mniejsza powierzchnia - robot konczy sprzatanie po ok. 45 min i krocej sie laduje.
     - id: roomba
-      name: Odkurzacz Roomba
+      name: Odkurzacz iRobot Roomba Combo j7+
       room: salon
       icon: robot-vacuum
       prefer_absent: true
       internal_gain_ratio: 0.9
+      standby_kw: 0.003
       phases:
-        - { name: sprzatanie, minutes: 45, power_kw: 0.04 }
-        - { name: ladowanie stacji, minutes: 90, power_kw: 0.03 }
+        - { name: sprzatanie (zasilanie z akumulatora), minutes: 45, power_kw: 0.003 }
+        - { name: ladowanie akumulatora w stacji, minutes: 90, power_kw: 0.03 }
 
   chargers:
     - id: smart_plugs
@@ -110,14 +124,20 @@ devices:
     enabled: true
     name: Rolety
 
+  # 15 zarowek Philips Hue White (~8,8 W) [szac.].
   lighting:
     enabled: true
-    rated_kw: 0.18
+    name: Oswietlenie Philips Hue
+    rated_kw: 0.13
+    standby_kw: 0.006
 
+  # Lodowka Samsung RB38C7AGWS9 - EPREL 2101763, 87 kWh/rok (srednio 9,9 W).
   base_load:
     enabled: true
-    always_on_kw: 0.09
-    fridge_kw: 0.07
+    always_on_kw: 0.085
+    fridge_kw: 0.03
+    fridge_duty_cycle: 0.33
+    fridge_period_minutes: 60
     cooking_kw: 1.4
     awake_activity_kw: 0.18
 

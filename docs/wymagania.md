@@ -87,7 +87,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WN-5 | **Wydajnosc.** Tygodniowe porownanie przelicza sie w kilkanascie sekund; plan MILP w czasie krotszym niz krok symulacji. | Planowanie w schemacie rolling horizon, limit czasu solvera 5 s i sciezka zapasowa. |
 | WN-6 | **Rozdzielenie odpowiedzialnosci.** Silnik nie wie o optymalizacji, strategia nie wie o rozliczeniu. | Kontrakt `ControlStrategy` jako jedyny punkt styku. |
 | WN-7 | **Jakosc kodu.** Kod przechodzi analize statyczna i kontrole typow. | `ruff check`, `ruff format`, `mypy` na kodzie backendu; ESLint i `tsc --noEmit` na frontendzie. |
-| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 155 testow backendu (jednostkowe, integracyjne, API i WebSocket), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
+| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 170 testow backendu (jednostkowe, integracyjne, API i WebSocket), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
 | WN-9 | **Praca offline.** System dziala bez dostepu do sieci. | Generator pogody syntetycznej, baza SQLite, solver lokalny. |
 | WN-10 | **Rozwoj bez migracji bazy.** Zmiana struktury raportu nie wymaga migracji. | Raporty i szeregi czasowe przechowywane jako dokumenty JSON obok kolumn skalarnych do listowania. |
 

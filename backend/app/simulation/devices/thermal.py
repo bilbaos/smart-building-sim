@@ -62,14 +62,20 @@ class HeatPumpDevice(Device):
         self.setpoint_c = building.base_setpoint_c
         self.last_cop = 0.0
         self.last_thermal_kw = 0.0
+        self.last_backup_kw = 0.0
+        self.last_capacity_kw = 0.0
         self.running_minutes = 0.0
+        self.backup_kwh = 0.0
 
     def reset(self) -> None:
         super().reset()
         self.setpoint_c = self.building.base_setpoint_c
         self.last_cop = 0.0
         self.last_thermal_kw = 0.0
+        self.last_backup_kw = 0.0
+        self.last_capacity_kw = 0.0
         self.running_minutes = 0.0
+        self.backup_kwh = 0.0
 
     def apply(self, command: Command) -> None:
         if command.action != Actions.SET_SETPOINT:
@@ -114,6 +120,10 @@ class HeatPumpDevice(Device):
         # Granica grzania jest oceniana po sredniej biezacej, a nie po chwilowej
         # temperaturze zewnetrznej. Inaczej chlodna noc w sierpniu uruchomilaby
         # ogrzewanie budynku, ktory nastepnego dnia i tak trzeba chlodzic.
+        capacity_kw = self.config.max_thermal_at(outdoor)
+        self.last_capacity_kw = capacity_kw
+        self.last_backup_kw = 0.0
+
         if ctx.outdoor_running_mean_c >= self.config.heating_limit_temp_c:
             self.state = DeviceState.IDLE
             self.last_thermal_kw = 0.0
@@ -132,25 +142,50 @@ class HeatPumpDevice(Device):
             self.last_cop = 0.0
             return self.config.standby_kw
 
-        thermal_kw = _clamp(
-            self._required_thermal_kw(indoor, outdoor),
-            self.config.min_thermal_kw,
-            self.config.max_thermal_kw,
+        required_kw = self._required_thermal_kw(indoor, outdoor)
+        compressor_kw = _clamp(
+            required_kw, min(self.config.min_thermal_kw, capacity_kw), capacity_kw
         )
+        backup_kw = self._backup_thermal_kw(indoor, outdoor, required_kw, capacity_kw)
         cop = self.performance.cop(outdoor)
-        electrical_kw = thermal_kw / cop + self.config.standby_kw
+        electrical_kw = compressor_kw / cop + backup_kw + self.config.standby_kw
 
+        thermal_kw = compressor_kw + backup_kw
         ctx.bus.hvac_thermal_kw += thermal_kw
         self.state = DeviceState.HEATING
         self.last_thermal_kw = thermal_kw
+        self.last_backup_kw = backup_kw
         self.last_cop = cop
+        self.backup_kwh += backup_kw * ctx.step_hours
         self.running_minutes += ctx.step_minutes
         return electrical_kw
+
+    def _backup_thermal_kw(
+        self, indoor_temp_c: float, outdoor_temp_c: float, required_kw: float, capacity_kw: float
+    ) -> float:
+        """Moc grzalki wspomagajacej dokladana do sprezarki.
+
+        Grzalka pokrywa wylacznie straty, ktorych sprezarka nie nadaza pokryc, a pelna
+        luke do zadanej mocy dopiero wtedy, gdy temperatura spadla ponizej pasma komfortu.
+        Szybkie dogrzanie po podniesieniu nastawy grzalka byloby kosztowne (COP = 1),
+        dlatego sterowniki pomp ciepla wstrzymuja wtedy grzalke.
+        """
+        if self.config.backup_heater_kw <= 0.0 or required_kw <= capacity_kw:
+            return 0.0
+        losses_kw = self.ua_kw_per_k * (indoor_temp_c - outdoor_temp_c)
+        if indoor_temp_c < self.building.comfort_min_c:
+            shortfall_kw = required_kw - capacity_kw
+        else:
+            shortfall_kw = losses_kw - capacity_kw
+        return _clamp(shortfall_kw, 0.0, self.config.backup_heater_kw)
 
     def detail(self) -> dict[str, Any]:
         return {
             "setpoint_c": round(self.setpoint_c, 2),
             "thermal_kw": round(self.last_thermal_kw, 3),
+            "capacity_kw": round(self.last_capacity_kw, 3),
+            "backup_kw": round(self.last_backup_kw, 3),
+            "backup_kwh": round(self.backup_kwh, 3),
             "cop": round(self.last_cop, 2),
             "running_minutes": round(self.running_minutes, 1),
             "comfort_min_c": self.building.comfort_min_c,

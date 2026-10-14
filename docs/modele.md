@@ -42,8 +42,19 @@ COP ograniczony do przedzialu [COP_min, COP_max]
 Dla `eta` rzedu 0,40-0,50 model odwzorowuje nowoczesna pompe powietrze-woda. Zaleznosc od
 temperatury zewnetrznej ma bezposrednie znaczenie dla optymalizacji: przegrzewanie w mrozna
 noc jest mniej efektywne niz w cieplejsze popoludnie, wiec tania energia nie zawsze oznacza
-tani cieplo. Ograniczenie od dolu odpowiada pracy grzalki wspomagajacej, od gory - punktowi,
-w ktorym urzadzenie modeluje sie jako nasycone.
+tani cieplo. Granice `COP_min` i `COP_max` chronia model przed wartosciami spoza zakresu
+pracy urzadzenia (bardzo maly lub bardzo duzy przyrost temperatury).
+
+Dla pompy Panasonic T-CAP ze scenariusza `eta` dopasowano metoda najmniejszych kwadratow do
+COP z karty katalogowej: 0,436 przy zasilaniu 35 C (blad modelu wzgledem karty 3-7%) i 0,424
+przy 55 C (do 9%). Ten sam wspolczynnik sluzy ladowaniu zasobnika CWU.
+
+Moc sprezarki jest ograniczona **krzywa mocy** `capacity_curve` (maksymalna moc grzewcza
+w funkcji temperatury zewnetrznej, interpolowana liniowo, poza zakresem punktow wartosc
+skrajna). Ponizej punktu biwalentnego niedobor pokrywa **grzalka wspomagajaca** o COP = 1:
+uzupelnia tylko straty budynku, ktorych sprezarka nie pokrywa, a do szybkiego dogrzania
+wlacza sie dopiero po spadku temperatury ponizej pasma komfortu - tak jak w sterownikach
+pomp, ktore blokuja grzalke przy przegrzewaniu "na zapas".
 
 Urzadzenie pracuje z histereza wokol nastawy i ma **granice sezonu grzewczego** wyrazona
 srednia biezaca temperatura zewnetrzna, a nie temperatura chwilowa. Bez tego chlodna letnia
@@ -86,7 +97,60 @@ wspolczynnik wydajnosci, kat nachylenia i azymut.
 
 Magazyn energii krokuje **po** pozostalych urzadzeniach, bo jego decyzja zalezy od bilansu
 mocy calego budynku. Ma dwa tryby: maksymalizacje autokonsumpcji oraz arbitraz cenowy
-(ladowanie w oknach tanich, rozladowanie w drogich).
+(ladowanie w oknach tanich, rozladowanie w drogich). Ladowanie z sieci w trybie arbitrazu
+korzysta tylko z mocy, ktora zostaje do mocy umownej po pozostalych odbiornikach - falownik
+hybrydowy mierzy pobor na przylaczu i nie przekracza go.
+
+## Urzadzenia: odpowiedniki rynkowe
+
+Parametry urzadzen w scenariuszach odpowiadaja konkretnym modelom dostepnym w Polsce.
+Wartosci deklarowane pochodza z europejskiej bazy etykiet energetycznych EPREL
+(`https://eprel.ec.europa.eu/qr/<numer rejestracji>`) i kart katalogowych producentow.
+Tam, gdzie producent danej wielkosci nie publikuje, przyjeto szacunek inzynierski - w plikach
+YAML oznaczony `[szac.]`.
+
+| Urzadzenie | Model | Parametry ze zrodla | Zrodlo |
+| --- | --- | --- | --- |
+| Pralka | Bosch Serie 6 WGH24409PL, 9 kg, A | Eco 40-60 przy pelnym wsadzie: 0,718 kWh, 3:48 h, maks. 35 C; moc 2300 W; czuwanie z Wi-Fi 2 W | EPREL 1958367; instrukcja 9001934666, rozdz. 21-22 |
+| Suszarka | Bosch Serie 6 WRB247CXPL, pompa ciepla R290, 9 kg, A | 0,79 kWh/cykl (wazone), 265 min (pelny wsad), czuwanie sieciowe 2 W, opozniony start 4 W | EPREL 2274445 |
+| Zmywarka | Bosch Serie 6 SMS6ECI12E, 14 kompletow, A | Eco 50: 0,543 kWh, 4:30 h; moc przylaczeniowa 2400 W; czuwanie sieciowe 2 W, opozniony start 4 W | EPREL 1940713; karta produktu BSH |
+| Odkurzacz | iRobot Roomba Combo j7+ | akumulator Li-ion 4460 mAh / 14,4 V (64,2 Wh), do 75 min pracy, ladowanie 2-4 h | iRobot Knowledge 163 i 21019 |
+| Pompa ciepla | Panasonic Aquarea T-CAP WH-MXC09J3E5 | 9,0 kW stale od -20 do +25 C (W35); COP W35: 5,08 (A7) ... 2,28 (A-20); grzalka 3 kW; czuwanie 9 W; SCOP 4,96 | karta Panasonic (COP A7-A-7, grzalka); Heat Pump Keymark 011-1W0464 (SCOP, czuwanie); Service Manual PAPAMY2101001CE, p. 20.2.1 (krzywa mocy, COP A-15 i A-20) |
+| Zasobnik CWU | Galmet SGW(S) Maxi 250, A | straty postojowe 46 W przy 45 K (1,02 W/K), 243 l | EPREL 2715977 |
+| Klimatyzator | Daikin Perfera FTXM35R / RXM35R5V1B9, A+++ | Pdesignc 3,4 kW, SEER 8,7 | EPREL 1179263 |
+| Lodowka | Samsung RB38C7AGWS9, 387 l, A | 87 kWh/rok (srednio 9,9 W) | EPREL 2101763 |
+| Wallbox i samochod | Zaptec Go 2 (11 kW) + Volkswagen ID.3 (58 kWh netto, AC 11 kW) | prad minimalny 6 A (IEC 61851-1) = 4,14 kW przy trzech fazach; sprawnosc ladowania 93,5% | IEC 61851-1; pomiary ADAC |
+| Instalacja PV | 14 x Jinko Tiger Neo JKM430N-54HL4R-V (6,02 kWp), Fronius Symo GEN24 6.0 Plus | 1082,6 kWh/kWp/rok dla Krakowa, 35 st., poludnie (PR ~0,80) | PVGIS |
+| Magazyn energii | BYD Battery-Box Premium HVS 10.2 | 10,24 kWh; moc 6 kW (limit falownika); sam akumulator >= 0,96 sprawnosci cyklu; system AC-AC ~0,90 (szacunek z iloczynu sprawnosci) | karta BYD; HTW Berlin, Stromspeicher-Inspektion 2025 |
+
+Szacunkami pozostaja: podzial cykli AGD na fazy (sumy energii i czasy zgadzaja sie z EPREL
+z dokladnoscia 0,1%), moc minimalna modulacji pompy ciepla (5,4 kW, z danych dla obciazenia
+czesciowego certyfikatu Keymark), granice COP, moc ladowania zasobnika CWU, pobor stacji
+dokujacej odkurzacza, profil sprezarki lodowki (srednia jest z EPREL), oswietlenie (25
+zarowek Philips Hue), silniki rolet, inteligentne gniazdka i tlo `always_on_kw`.
+
+Dzienne zapotrzebowanie samochodu wynika ze sredniego przebiegu 37 km/dobe (GUS, "Zuzycie
+energii w gospodarstwach domowych w 2018", 13 426 km/rok; cytowane wtornie - do pracy warto
+dotrzec do oryginalu) i zuzycia 0,159 kWh/km (EV Database, zuzycie rzeczywiste po stronie
+akumulatora): 41,2 kWh/tydzien rozlozone na srednio 4,25 sesji ladowania w dni robocze.
+Sprawnosc ladowania jest w modelu stala (93,5% przy 11 kW wg ADAC); przy ladowaniu moca
+minimalna 4,1 kW ADAC mierzyl straty 8-13%, wiec ograniczanie mocy przez uklad zarzadzania
+moca jest w modelu nieco zbyt korzystne.
+
+Pompa 9 kW jest dobrana do budynku tak jak w praktyce: obciazenie projektowe przy -20 C
+wynosi `UA * (21 - (-20)) = 0,27 * 41 = 11,1 kW`, wiec w najzimniejsze dni brakujace ~2 kW
+pokrywa grzalka. Przy temperaturach typowych dla zimy w Krakowie sprezarka wystarcza sama.
+
+Trzy mechanizmy modelu wynikaja wprost z tych danych:
+
+- **Pobor poza cyklem AGD** - `standby_kw` (czuwanie z aktywna siecia) i `delay_start_kw`
+  (oczekiwanie na zaplanowany start). Strategia, ktora przesuwa start o kilka godzin, placi
+  za to realnym poborem 4 W - tak jak urzadzenie z funkcja opoznionego startu.
+- **Minimalny prad ladowania** - samochod nie laduje sie ponizej 6 A, wiec uklad
+  zarzadzania moca, ktory musialby zejsc ponizej `min_power_kw`, wstrzymuje ladowanie.
+- **Moc pozostala na przylaczu** - wallbox 11 kW na przylaczu 3 x 16 A nie dostanie pelnej
+  mocy, gdy pracuje cokolwiek innego. Planer regulowy i model MILP licza zapotrzebowanie na
+  ladowanie moca, ktora zostaje po prognozowanym obciazeniu, a nie moca znamionowa.
 
 ## Otoczenie
 
@@ -131,6 +195,7 @@ niej wiecej.
 | --- | --- | --- |
 | `x[a, t]` | binarna | cykl AGD `a` startuje w minucie `t` horyzontu |
 | `y[c, s]` | binarna | ladowarka `c` pracuje w kwadransie `s` |
+| `p[c, s]` | ciagla, `[0, P_max]` | moc ladowania ladowarki `c` w kwadransie `s` |
 | `d[c]` | ciagla >= 0 | niedobor czasu ladowania (ograniczenie miekkie) |
 | `o[s]` | ciagla >= 0 | przekroczenie mocy przylacza w kwadransie `s` (ograniczenie miekkie) |
 
@@ -142,14 +207,21 @@ mozliwy start i termin; siatka mocy ma rozdzielczosc kwadransu.
 ```
 (1)  suma_t x[a, t] = 1                                    dla kazdego cyklu a
 (2)  suma_t t * x[a, t] >= suma_t (t + czas_p) * x[p, t]    gdy a zalezy od urzadzenia p
-(3)  suma_s minuty[c, s] * y[c, s] + d[c] >= potrzebne_minuty[c]
-(4)  suma_a szczyt[a, t, s] * x[a, t] + suma_c moc[c] * y[c, s]
+(3)  P_min[c] * y[c, s] <= p[c, s] <= P_max[c] * y[c, s]
+(4)  suma_s minuty[c, s] * p[c, s] / P_max[c] + d[c] >= potrzebne_minuty[c]
+(5)  suma_a szczyt[a, t, s] * x[a, t] + suma_c p[c, s]
          <= moc_umowna - zajete[s] + o[s]                  dla kazdego kwadransu s
 ```
 
 Ograniczenie (1) jest rownoscia, bo zgloszonego cyklu nie wolno pominac. Ograniczenie (2)
 zapisuje zaleznosc urzadzen (suszarka nie ruszy przed koncem prania) jako warunek liniowy -
-w planerze regulowym ta sama zaleznosc wymaga planowania w ustalonej kolejnosci. Wartosc
+w planerze regulowym ta sama zaleznosc wymaga planowania w ustalonej kolejnosci, a termin
+urzadzenia nadrzednego jest skracany tak, by zalezne zdazylo przed swoim. Ograniczenie (3)
+czyni moc ladowania wielkoscia polciagla: ladowarka jest wylaczona albo pracuje miedzy moca
+minimalna (6 A dla samochodu) a znamionowa. Zapotrzebowanie (4) jest wyrazone w minutach
+pracy pelna moca, wiec kwadrans ladowania moca czesciowa pokrywa je proporcjonalnie. Przy
+ladowaniu wylacznie pelna moca wallbox o mocy rownej mocy umownej nie miescilby sie w (5) przy
+zadnym innym obciazeniu i solver wybieralby niedobor zamiast ladowania. Wartosc
 `zajete[s]` to prognoza obciazenia nieprzesuwalnego (ogrzewanie, CWU, oswietlenie,
 obciazenie bytowe) powiekszona o decyzje podjete wczesniej i niecofane.
 
@@ -157,7 +229,7 @@ obciazenie bytowe) powiekszona o decyzje podjete wczesniej i niecofane.
 
 ```
 min  suma_a suma_t koszt[a, t] * x[a, t]
-   + suma_c suma_s koszt[c, s] * y[c, s]
+   + suma_c suma_s koszt[c, s] * p[c, s] / P_max[c]
    + 5 PLN/min * suma_c d[c]
    + 50 PLN/kW  * suma_s o[s]
 ```
