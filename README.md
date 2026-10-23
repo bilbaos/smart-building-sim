@@ -53,20 +53,32 @@ Wymagania: Python 3.12, Node.js 20.
 
 ### Backend
 
+Linux, macOS, GitHub Codespaces:
+
 ```bash
 cd backend
-python -m venv .venv
-.venv/Scripts/activate        # Linux/macOS: source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload
 ```
 
-### if python other than 3.12
+Windows (PowerShell):
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+```
+
+Gdy `python3 -m venv` konczy sie bledem `ensurepip is not available` (Debian/Ubuntu bez
+pakietu `python3.12-venv`) albo w systemie jest inna wersja Pythona niz 3.12, srodowisko
+mozna utworzyc narzedziem `uv`:
 
 ```bash
-
-deactivate
-rm -rf .venv
+deactivate 2>/dev/null; rm -rf .venv
 pip install uv
 uv venv --python 3.12 .venv
 source .venv/bin/activate
@@ -100,7 +112,8 @@ pracy dyplomowej:
 cd backend
 python scripts/run_comparison.py --days 7 --offline
 python scripts/run_comparison.py --scenario house_pv --start 2026-01-12 --days 14 --out exports/
-python scripts/run_comparison.py --seeds 0 1 2 3 4```
+python scripts/run_comparison.py --seeds 0 1 2 3 4
+```
 
 Flaga `--offline` wymusza generator pogody syntetycznej, wiec przebieg nie wymaga sieci
 i jest w pelni powtarzalny.
@@ -115,8 +128,8 @@ Scenariusze (`backend/data/scenarios/`):
 | `apartment.yaml` | Mieszkanie 62 m2 z ogrzewaniem miejskim |
 | `house_pv.yaml` | Dom 140 m2 z instalacja PV i magazynem energii |
 
-Wszystkie scenariusze leza we Wroclawiu (51,108 N, 17,039 E, strefa Europe/Warsaw) i sa
-rozliczane w jednej taryfie: TAURON G13s "Tanie Godziny" (backend/data/tariffs/tauron_g13s.json).
+Wszystkie scenariusze leza we Wroclawiu (51,108 N, 17,039 E, strefa `Europe/Warsaw`) i sa
+rozliczane w jednej taryfie: TAURON G13s "Tanie Godziny" (`backend/data/tariffs/tauron_g13s.json`).
 
 > **Uwaga dotyczaca cen.** Stawki dystrybucyjne pochodza z taryfy TAURON Dystrybucja,
 > natomiast stawki energii w `tauron_g13s.json` sa odwzorowaniem struktury cennika, a nie
