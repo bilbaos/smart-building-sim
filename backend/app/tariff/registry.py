@@ -10,6 +10,9 @@ from app.tariff.calendar import HolidayCalendar, PolishHolidayCalendar
 from app.tariff.models import TariffDefinition
 from app.tariff.provider import TariffProvider
 
+#: Jedyna taryfa symulatora - TAURON G13s "Tanie Godziny".
+TARIFF_ID = "tauron_g13s"
+
 
 class TariffNotFoundError(KeyError):
     """Zgloszany, gdy zadana taryfa nie istnieje w rejestrze."""
@@ -40,6 +43,9 @@ class TariffRegistry:
             raise TariffNotFoundError(
                 f"Nie znaleziono taryfy {tariff_id!r}. Dostepne: {available}"
             ) from exc
+
+    def default(self) -> TariffProvider:
+        return self.get(TARIFF_ID)
 
     def has(self, tariff_id: str) -> bool:
         return tariff_id in self._providers

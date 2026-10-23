@@ -1,4 +1,4 @@
-"""Narzedzia planowania wspolne dla strategii regulowej i optymalizacji MILP.
+"""Narzedzia planowania strategii regulowej.
 
 Wszystkie obliczenia prowadzone sa w rozdzielczosci minutowej. Ceny sa stale w
 obrebie godziny, ale profile mocy urzadzen AGD zmieniaja sie znacznie czesciej,

@@ -120,7 +120,6 @@ def _summarize_scenario(scenario: ScenarioConfig) -> ScenarioSummary:
         id=scenario.id,
         name=scenario.name,
         description=scenario.description,
-        default_tariff_id=scenario.default_tariff_id,
         location=scenario.location.name,
         floor_area_m2=scenario.building.floor_area_m2,
         residents=scenario.household.residents,
@@ -148,7 +147,6 @@ def list_strategies() -> list[StrategyView]:
             name=info.name,
             description=info.description,
             optimizing=info.optimizing,
-            available=info.available,
         )
         for info in available_strategies()
     ]

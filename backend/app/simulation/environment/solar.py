@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from math import acos, atan2, cos, degrees, pi, radians, sin, tan
+from math import acos, atan2, cos, degrees, exp, pi, radians, sin, tan
 
 SOLAR_CONSTANT_W_M2 = 1361.0
 GROUND_ALBEDO = 0.20
@@ -20,6 +20,8 @@ CLOUD_GHI_EXPONENT = 3.4
 CLOUD_GHI_FACTOR = 0.75
 CLOUD_DNI_EXPONENT = 1.6
 CLEAR_SKY_DIFFUSE_FRACTION = 0.10
+HAURWITZ_COEFFICIENT_W_M2 = 1098.0
+HAURWITZ_EXTINCTION = 0.057
 
 
 @dataclass(frozen=True)
@@ -113,10 +115,16 @@ def clear_sky_dni(elevation_deg: float) -> float:
 
 
 def clear_sky_ghi(elevation_deg: float) -> float:
+    """Promieniowanie calkowite na plaszczyzne pozioma przy bezchmurnym niebie (model Haurwitza).
+
+    Model Meinela dla promieniowania bezposredniego przy nisko stojacym Sloncu zaniza
+    GHI nawet kilkukrotnie (zima zmierzone GHI przekraczaloby wtedy wartosc
+    "bezchmurna"), dlatego GHI liczone jest osobno, a roznica z DNI stanowi dyfuzje.
+    """
     if elevation_deg <= 0.0:
         return 0.0
-    direct_horizontal = clear_sky_dni(elevation_deg) * sin(radians(elevation_deg))
-    return direct_horizontal / (1.0 - CLEAR_SKY_DIFFUSE_FRACTION)
+    sin_elevation = sin(radians(elevation_deg))
+    return HAURWITZ_COEFFICIENT_W_M2 * sin_elevation * exp(-HAURWITZ_EXTINCTION / sin_elevation)
 
 
 def irradiance(elevation_deg: float, cloud_cover: float) -> Irradiance:
@@ -140,7 +148,16 @@ def cloud_cover_from_ghi(measured_ghi: float, elevation_deg: float) -> float | N
     sciezka i zawsze sa ze soba spojne. Zwraca ``None``, gdy Slonce jest zbyt
     nisko, by odwrocenie bylo wiarygodne.
     """
-    reference = clear_sky_ghi(elevation_deg)
+    return cloud_cover_from_ratio(measured_ghi, clear_sky_ghi(elevation_deg))
+
+
+def cloud_cover_from_ratio(measured_ghi: float, clear_sky_ghi_w_m2: float) -> float | None:
+    """Efektywne zachmurzenie z ilorazu zmierzonego i bezchmurnego GHI.
+
+    Wariant dla wartosci usrednionych: srednia godzinowa pomiaru musi byc porownana ze
+    srednia bezchmurna z tej samej godziny, a nie z wartoscia w jednej chwili.
+    """
+    reference = clear_sky_ghi_w_m2
     if reference < 20.0:
         return None
     ratio = max(0.0, min(1.0, measured_ghi / reference))

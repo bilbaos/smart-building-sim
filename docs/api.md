@@ -10,10 +10,10 @@ dostepna pod `/docs`, a schemat pod `/openapi.json`. Sprawdzenie stanu aplikacji
 | --- | --- |
 | `GET /api/scenarios` | Lista `ScenarioSummary`: powierzchnia, liczba domownikow, moc umowna, pasmo komfortu, liczba urzadzen, obecnosc pompy ciepla, PV i magazynu. |
 | `GET /api/scenarios/{scenario_id}` | Pelna konfiguracja scenariusza (`ScenarioConfig`) z parametrami budynku i wszystkich urzadzen. |
-| `GET /api/tariffs` | Lista `TariffSummary`: nazwa, waluta, emisyjnosc, cena odsprzedazy, suma oplat stalych. |
+| `GET /api/tariffs` | Lista `TariffSummary` (jedna pozycja - `tauron_g13s`, jedyna taryfa symulatora): nazwa, waluta, emisyjnosc, cena odsprzedazy, suma oplat stalych. |
 | `GET /api/tariffs/{tariff_id}` | Pelna definicja taryfy: cztery zestawy 24 stawek godzinowych, harmonogram stref, stawki dystrybucyjne, oplaty stale. |
 | `GET /api/tariffs/{tariff_id}/curve?day=RRRR-MM-DD` | Dobowa krzywa cen z podzialem na strefy plus wartosc minimalna, maksymalna i srednia. Domyslnie dzien biezacy. |
-| `GET /api/strategies` | Lista `StrategyView` z flaga `available` - strategia MILP jest niedostepna, gdy w instalacji brakuje solvera. |
+| `GET /api/strategies` | Lista `StrategyView`: `baseline` (bez optymalizacji) i `optimized` (planer regulowy). |
 
 ## Przebiegi
 
@@ -24,8 +24,7 @@ Uruchamia pojedynczy przebieg. Zadanie (`SimulationRequest`):
 | Pole | Domyslnie | Znaczenie |
 | --- | --- | --- |
 | `scenario_id` | `"default"` | identyfikator scenariusza |
-| `tariff_id` | `"tauron_g13s"` | identyfikator taryfy |
-| `strategy` | `"optimized"` | `baseline`, `optimized` albo `optimized_milp` |
+| `strategy` | `"optimized"` | `baseline` albo `optimized` |
 | `start` | ostatnie zamkniete okno | poczatek okresu (`null` - wyliczany) |
 | `days` | `7.0` | dlugosc okresu (0 < dni <= 366) |
 | `seed` | `0` | ziarno generatora losowego |
@@ -119,7 +118,6 @@ Zmienne z prefiksem `SBS_` (plik `.env` w katalogu `backend/` jest wczytywany au
 | --- | --- | --- |
 | `SBS_DATABASE_URL` | `sqlite:///backend/data/simulations.db` | polaczenie z baza historii |
 | `SBS_ALLOW_NETWORK` | `true` | `false` blokuje zapytania do Open-Meteo |
-| `SBS_LATITUDE`, `SBS_LONGITUDE` | Krakow | lokalizacja budynku dla modelu slonecznego i pogody |
 | `SBS_TIMEZONE`, `SBS_UTC_OFFSET_HOURS` | `Europe/Warsaw`, `1.0` | strefa czasowa |
 | `SBS_TIMESERIES_RESOLUTION_MINUTES` | `15` | domyslna rozdzielczosc zapisu probek |
 | `SBS_LIVE_BROADCAST_EVERY_TICKS` | `5` | co ile krokow wysylana jest ramka telemetrii |

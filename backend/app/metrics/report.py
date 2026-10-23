@@ -26,7 +26,7 @@ DAYS_IN_MONTH = 30.4375
 DAYS_IN_YEAR = 365.0
 
 #: Strefy uznawane za tanie przy raportowaniu udzialu energii kupionej korzystnie.
-LOW_PRICE_ZONES: frozenset[Zone] = frozenset({Zone.NIGHT, Zone.DAY_OFFPEAK, Zone.CHEAP})
+LOW_PRICE_ZONES: frozenset[Zone] = frozenset({Zone.NIGHT, Zone.DAY_OFFPEAK})
 
 
 class CostBreakdown(BaseModel):
@@ -114,6 +114,9 @@ class RunReport(BaseModel):
     days: float
     seed: int
     weather_source: str
+    #: ``open-meteo`` - planer korzystal z prognoz archiwalnych, ``perfect`` - z pogody
+    #: rzeczywistej (brak sieci albo prognoz dla tego okresu).
+    forecast_source: str = "perfect"
 
     energy: EnergySummary
     cost: CostBreakdown
@@ -168,6 +171,7 @@ def build_report(
         days=config.days,
         seed=config.seed,
         weather_source=result.weather_source,
+        forecast_source=result.forecast_source,
         energy=EnergySummary(
             import_kwh=round(totals.import_kwh, 4),
             export_kwh=round(totals.export_kwh, 4),

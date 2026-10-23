@@ -33,7 +33,6 @@ from app.services.simulation_service import (  # noqa: E402
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", default="default", help="Identyfikator scenariusza")
-    parser.add_argument("--tariff", default="tauron_g13s", help="Identyfikator taryfy")
     parser.add_argument("--start", default=None, help="Data poczatkowa RRRR-MM-DD")
     parser.add_argument("--days", type=float, default=7.0, help="Dlugosc okresu w dniach")
     parser.add_argument(
@@ -61,7 +60,6 @@ def main() -> int:
     for seed in args.seeds:
         request = ComparisonRequest(
             scenario_id=args.scenario,
-            tariff_id=args.tariff,
             start=start,
             days=args.days,
             seed=seed,

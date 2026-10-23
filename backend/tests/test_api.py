@@ -32,7 +32,6 @@ def client() -> Iterator[TestClient]:
 def batch_payload(**overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {
         "scenario_id": "default",
-        "tariff_id": "tauron_g13s",
         "strategy": OPTIMIZED,
         "start": WINTER_START.isoformat(),
         "days": 0.25,
@@ -98,12 +97,13 @@ class TestCatalog:
 
         assert response.status_code == 404
 
-    def test_strategies_include_baseline_and_optimized(self, client: TestClient) -> None:
+    def test_strategies_are_baseline_and_optimized(self, client: TestClient) -> None:
         response = client.get(f"{API}/strategies")
 
         assert response.status_code == 200
         strategies = {item["id"]: item for item in response.json()}
-        assert strategies[BASELINE]["available"] is True
+        assert set(strategies) == {BASELINE, OPTIMIZED}
+        assert strategies[BASELINE]["optimizing"] is False
         assert strategies[OPTIMIZED]["optimizing"] is True
 
 
@@ -192,7 +192,6 @@ class TestComparisons:
             f"{API}/comparisons",
             json={
                 "scenario_id": "default",
-                "tariff_id": "tauron_g13s",
                 "start": WINTER_START.isoformat(),
                 "days": 1.0,
                 "seed": 3,

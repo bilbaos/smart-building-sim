@@ -1,8 +1,8 @@
 """Rejestr dostepnych strategii sterowania.
 
 Strategia jest jedynym elementem odrozniajacym porownywane przebiegi, dlatego jej
-wybor jest parametrem API. Strategia MILP jest ladowana leniwie - wymaga biblioteki
-``PuLP`` wraz z solverem, ktorych brak nie moze blokowac pozostalych funkcji systemu.
+wybor jest parametrem API. Projekt porownuje dwie strategie: scenariusz bazowy bez
+optymalizacji oraz optymalizacje regulowa.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from app.control.strategy import ControlStrategy
 
 BASELINE = "baseline"
 OPTIMIZED = "optimized"
-OPTIMIZED_MILP = "optimized_milp"
 
 
 @dataclass(frozen=True)
@@ -26,21 +25,6 @@ class StrategyInfo:
     name: str
     description: str
     optimizing: bool
-    available: bool
-
-
-def _milp_available() -> bool:
-    """Czy w tej instalacji da sie rozwiazac model MILP.
-
-    Sama biblioteka nie wystarczy - potrzebny jest jeszcze solver. Interfejs pokazuje
-    strategie jako niedostepna, zamiast pozwolic uzytkownikowi uruchomic przebieg,
-    ktory zaraz przelaczylby sie na planer regulowy.
-    """
-    try:
-        from pulp import listSolvers
-    except ImportError:
-        return False
-    return bool(listSolvers(onlyAvailable=True))
 
 
 def available_strategies() -> list[StrategyInfo]:
@@ -53,7 +37,6 @@ def available_strategies() -> list[StrategyInfo]:
                 "sa stale, rolety chodza wedlug sztywnego harmonogramu."
             ),
             optimizing=False,
-            available=True,
         ),
         StrategyInfo(
             id=OPTIMIZED,
@@ -63,18 +46,6 @@ def available_strategies() -> list[StrategyInfo]:
                 "bezwladnosci cieplnej budynku i zasobnika CWU, sterowanie roletami."
             ),
             optimizing=True,
-            available=True,
-        ),
-        StrategyInfo(
-            id=OPTIMIZED_MILP,
-            name="Optymalizacja MILP",
-            description=(
-                "Programowanie calkowitoliczbowe mieszane: minimalizacja kosztu zakupu "
-                "energii z kara za odchylenie od komfortu, przy ograniczeniach terminow "
-                "i mocy przylacza."
-            ),
-            optimizing=True,
-            available=_milp_available(),
         ),
     ]
 
@@ -85,10 +56,6 @@ def build_strategy(strategy_id: str) -> ControlStrategy:
         return NaiveStrategy()
     if strategy_id == OPTIMIZED:
         return PriceAwareRuleStrategy()
-    if strategy_id == OPTIMIZED_MILP:
-        from app.control.milp import MilpStrategy
-
-        return MilpStrategy()
 
     known = ", ".join(info.id for info in available_strategies())
     raise ValueError(f"Nieznana strategia {strategy_id!r}. Dostepne: {known}")

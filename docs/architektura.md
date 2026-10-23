@@ -24,7 +24,7 @@ przebiegi moga wspoldzielic identyczne dane wejsciowe i roznic sie wylacznie str
 +-------v--------+          +----------v---------+        +-----------v----------+
 | simulation/    |          | control/           |        | metrics/             |
 | runner, world, |<-------->| baseline, regulowa,|        | raport, porownanie,  |
-| devices,       |  komendy | MILP, planning     |        | komfort, eksport CSV |
+| devices,       |  komendy | planning, rolety   |        | komfort, eksport CSV |
 | thermal,       |          +--------------------+        +-----------+----------+
 | environment    |                                                    |
 +-------+--------+                                        +-----------v----------+
@@ -71,7 +71,6 @@ Urzadzenia dziedzicza z klasy `Device` i komunikuja sie ze swiatem wylacznie prz
 | --- | --- |
 | `naive.py` | Scenariusz odniesienia: zadanie rusza natychmiast, nastawy stale. |
 | `rule_based.py` | Planer regulowy w schemacie rolling horizon (przeliczenie co godzine). |
-| `milp.py` | Wspolny harmonogram AGD i ladowania jako model MILP; przy braku solvera wraca do planera regulowego. |
 | `planning.py` | Narzedzia wspolne: siatka minutowa cen, profile mocy, tabela rezerwacji mocy przylacza, prognoza obciazenia nieprzesuwalnego. |
 | `blinds.py` | Sterowanie roletami - wspolne dla obu scenariuszy, wiec nie zaklamuje porownania. |
 
@@ -79,10 +78,8 @@ Planer regulowy dziala na czterech mechanizmach: przesuniecie nieprzerywalnych c
 rozbicie ladowania na najtansze godziny, wykorzystanie bezwladnosci cieplnej budynku i
 zasobnika CWU jako magazynu energii oraz arbitraz magazynu energii. Wszystkie decyzje
 przechodza przez wspolna **tabele rezerwacji mocy**, ktora pilnuje mocy umownej - bez niej
-wszystkie odbiorniki zbieglyby sie w te sama najtansza godzine.
-
-Model MILP planuje AGD i ladowanie **razem**, bo konkuruja o te sama moc. Szczegoly
-sformulowania: [modele.md](modele.md#model-optymalizacji-milp).
+wszystkie odbiorniki zbieglyby sie w te sama najtansza godzine. Szczegoly regul:
+[modele.md](modele.md#planer-regulowy).
 
 ### `metrics/` - ocena
 

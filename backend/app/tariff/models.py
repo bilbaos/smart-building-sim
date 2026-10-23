@@ -56,23 +56,17 @@ class PriceSetKey(StrEnum):
 
 
 class Zone(StrEnum):
-    """Strefa dystrybucyjna. Zbior obejmuje wszystkie obslugiwane taryfy."""
+    """Strefa dystrybucyjna taryfy G13s."""
 
     NIGHT = "night"
     DAY_OFFPEAK = "day_offpeak"
     DAY_PEAK = "day_peak"
-    CHEAP = "cheap"
-    EXPENSIVE = "expensive"
-    FLAT = "flat"
 
 
 ZONE_LABELS_PL: dict[Zone, str] = {
     Zone.NIGHT: "nocna",
     Zone.DAY_OFFPEAK: "dzienna pozaszczytowa",
     Zone.DAY_PEAK: "dzienna szczytowa",
-    Zone.CHEAP: "tania",
-    Zone.EXPENSIVE: "droga",
-    Zone.FLAT: "jednostrefowa",
 }
 
 

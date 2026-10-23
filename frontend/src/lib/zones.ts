@@ -29,17 +29,9 @@ export const ZONE_STYLES: Record<Zone, ZoneStyle> = {
     fill: 'rgba(239, 68, 68, 0.16)',
     cheap: false,
   },
-  cheap: { label: 'Tania', color: '#22c55e', fill: 'rgba(34, 197, 94, 0.16)', cheap: true },
-  expensive: {
-    label: 'Droga',
-    color: '#f97316',
-    fill: 'rgba(249, 115, 22, 0.16)',
-    cheap: false,
-  },
-  flat: { label: 'Jednostrefowa', color: '#94a3b8', fill: 'rgba(148, 163, 184, 0.14)', cheap: false },
 };
 
-export const zoneStyle = (zone: Zone): ZoneStyle => ZONE_STYLES[zone] ?? ZONE_STYLES.flat;
+export const zoneStyle = (zone: Zone): ZoneStyle => ZONE_STYLES[zone] ?? ZONE_STYLES.day_peak;
 
 export interface StateStyle {
   label: string;
@@ -79,6 +71,7 @@ export const DEVICE_ICONS: Record<string, string> = {
   'heat-pump': '\u{1F525}',
   'water-heater': '\u{1F6BF}',
   'air-conditioner': '\u{2744}',
+  radiator: '\u{2668}',
   blinds: '\u{1FA9F}',
   lightbulb: '\u{1F4A1}',
   'plug-multiple': '\u{1F3E0}',

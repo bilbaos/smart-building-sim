@@ -38,6 +38,7 @@ from app.simulation.protocols import ApplianceRequestReceiver, ChargeRequestRece
 from app.simulation.world import WorldState
 from app.tariff.models import PriceCurve, Zone
 from app.tariff.provider import TariffProvider
+from app.tariff.registry import TARIFF_ID
 
 TickCallback = Callable[["TickSample"], Awaitable[None] | None]
 
@@ -54,7 +55,7 @@ class SimulationConfig(BaseModel):
     """Parametry pojedynczego przebiegu."""
 
     scenario_id: str
-    tariff_id: str
+    tariff_id: str = TARIFF_ID
     strategy: str
     start: datetime
     days: float = 7.0
@@ -172,6 +173,8 @@ class SimulationResult(BaseModel):
     device_energy_kwh: dict[str, float] = Field(default_factory=dict)
     final_snapshots: list[DeviceSnapshot] = Field(default_factory=list)
     weather_source: str = "synthetic"
+    #: Zrodlo prognozy planera: ``open-meteo`` (prognozy archiwalne) albo ``perfect``.
+    forecast_source: str = "perfect"
     dispatched_appliance_requests: int = 0
     dispatched_charge_requests: int = 0
 
@@ -526,6 +529,7 @@ class SimulationRunner:
             device_energy_kwh=self.world.device_energy_kwh(),
             final_snapshots=self.world.snapshots(),
             weather_source=self.weather.source,
+            forecast_source=self.weather.forecast_source,
             dispatched_appliance_requests=self._dispatched_appliances,
             dispatched_charge_requests=self._dispatched_charges,
         )

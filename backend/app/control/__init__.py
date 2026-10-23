@@ -1,14 +1,13 @@
 """Warstwa sterowania - jedyne miejsce, w ktorym rozni sie scenariusz bazowy i zoptymalizowany.
 
-Silnik symulacji zna wylacznie kontrakt ``ControlStrategy``, dzieki czemu kolejne
-algorytmy (regulowy, MILP) mozna dokladac bez zmian w reszcie systemu.
+Silnik symulacji zna wylacznie kontrakt ``ControlStrategy``, dzieki czemu strategie
+mozna wymieniac bez zmian w reszcie systemu.
 """
 
 from app.control.naive import NaiveStrategy
 from app.control.registry import (
     BASELINE,
     OPTIMIZED,
-    OPTIMIZED_MILP,
     StrategyInfo,
     available_strategies,
     build_strategy,
@@ -20,7 +19,6 @@ from app.control.strategy import ControlContext, ControlStrategy
 __all__ = [
     "BASELINE",
     "OPTIMIZED",
-    "OPTIMIZED_MILP",
     "ControlContext",
     "ControlStrategy",
     "NaiveStrategy",

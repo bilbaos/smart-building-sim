@@ -132,7 +132,6 @@ class ScenarioSummary(BaseModel):
     id: str
     name: str
     description: str
-    default_tariff_id: str
     location: str
     floor_area_m2: float
     residents: int
@@ -154,4 +153,3 @@ class StrategyView(BaseModel):
     name: str
     description: str
     optimizing: bool
-    available: bool

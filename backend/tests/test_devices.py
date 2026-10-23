@@ -26,7 +26,12 @@ from app.simulation.devices.charger import InterruptibleCharger
 from app.simulation.devices.envelope import BaseLoadDevice, BlindsDevice, LightingDevice
 from app.simulation.devices.generation import BatteryDevice, BatteryMode, PVSystemDevice
 from app.simulation.devices.shiftable import ShiftableAppliance
-from app.simulation.devices.thermal import AirConditionerDevice, DHWTankDevice, HeatPumpDevice
+from app.simulation.devices.thermal import (
+    AirConditionerDevice,
+    DHWTankDevice,
+    DistrictHeatingDevice,
+    HeatPumpDevice,
+)
 from app.simulation.environment.events import ApplianceRequest, ChargeRequest
 from app.simulation.environment.occupancy import OccupancySample
 from app.simulation.environment.weather import WeatherSample
@@ -38,12 +43,15 @@ from app.simulation.scenario import (
     BuildingConfig,
     ChargerConfig,
     DHWTankConfig,
+    DistrictHeatingConfig,
     HeatPumpConfig,
     LightingConfig,
     PhaseConfig,
     PVConfig,
+    ScenarioConfig,
     ShiftableApplianceConfig,
 )
+from app.simulation.thermal.rc_model import BuildingThermalModel
 
 START = datetime(2026, 1, 12, 18, 0)
 
@@ -625,6 +633,87 @@ class TestAirConditionerDevice:
         )
 
         assert device.state is DeviceState.COOLING
+
+
+class TestDistrictHeatingDevice:
+    @staticmethod
+    def building() -> BuildingConfig:
+        return BuildingConfig(
+            thermal_capacity_kwh_per_k=6.5,
+            heat_loss_kw_per_k=0.09,
+            ventilation_kw_per_k=0.03,
+            base_setpoint_c=21.5,
+        )
+
+    def test_holds_setpoint_without_electricity(self) -> None:
+        building = self.building()
+        device = DistrictHeatingDevice(DistrictHeatingConfig(enabled=True), building)
+        bus = ThermalBus(internal_gain_kw=0.3)
+        ctx = context(indoor_temp_c=21.49, outdoor_temp_c=-5.0, bus=bus)
+
+        power = device.step(ctx)
+
+        model = BuildingThermalModel(
+            thermal_capacity_kwh_per_k=building.thermal_capacity_kwh_per_k,
+            heat_loss_kw_per_k=building.heat_loss_kw_per_k,
+            ventilation_kw_per_k=building.ventilation_kw_per_k,
+        )
+        after = model.predict(
+            indoor_temp_c=21.49,
+            outdoor_temp_c=-5.0,
+            hvac_thermal_kw=bus.hvac_thermal_kw,
+            solar_gain_kw=bus.solar_gain_kw,
+            internal_gain_kw=bus.internal_gain_kw,
+            hours=ctx.step_hours,
+        )
+        assert power == 0.0
+        assert device.state is DeviceState.HEATING
+        assert after == pytest.approx(building.base_setpoint_c)
+
+    def test_gains_above_demand_do_not_cool(self) -> None:
+        """Grzejnik moze tylko dogrzewac - nadwyzka zyskow slonecznych podnosi temperature."""
+        device = DistrictHeatingDevice(DistrictHeatingConfig(enabled=True), self.building())
+        bus = ThermalBus(solar_gain_kw=10.0)
+
+        device.step(context(indoor_temp_c=21.5, outdoor_temp_c=10.0, bus=bus))
+
+        assert bus.hvac_thermal_kw == 0.0
+        assert device.state is DeviceState.IDLE
+
+    def test_idle_outside_heating_season(self) -> None:
+        device = DistrictHeatingDevice(
+            DistrictHeatingConfig(enabled=True, heating_limit_temp_c=15.0), self.building()
+        )
+        bus = ThermalBus()
+
+        device.step(
+            context(indoor_temp_c=18.0, outdoor_temp_c=12.0, outdoor_running_mean_c=18.0, bus=bus)
+        )
+
+        assert bus.hvac_thermal_kw == 0.0
+        assert device.detail()["heat_kwh"] == 0.0
+
+    def test_heat_output_is_limited(self) -> None:
+        config = DistrictHeatingConfig(enabled=True, max_thermal_kw=2.0)
+        device = DistrictHeatingDevice(config, self.building())
+        bus = ThermalBus()
+
+        device.step(context(indoor_temp_c=15.0, outdoor_temp_c=-15.0, bus=bus))
+
+        assert bus.hvac_thermal_kw == pytest.approx(2.0)
+
+    def test_cannot_coexist_with_heat_pump(self) -> None:
+        with pytest.raises(ValueError, match="ogrzewania miejskiego"):
+            ScenarioConfig.model_validate(
+                {
+                    "id": "test",
+                    "name": "test",
+                    "devices": {
+                        "heat_pump": {"enabled": True},
+                        "district_heating": {"enabled": True},
+                    },
+                }
+            )
 
 
 class TestDHWTankDevice:

@@ -14,10 +14,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Location(BaseModel):
-    name: str = "Krakow"
-    latitude: float = 50.0647
-    longitude: float = 19.9450
-    utc_offset_hours: float = 1.0
+    name: str = "Wroclaw"
+    latitude: float = 51.1079
+    longitude: float = 17.0385
+    # Strefa IANA - przesuniecie wzgledem UTC zmienia sie wraz z czasem letnim.
+    timezone: str = "Europe/Warsaw"
 
 
 class BuildingConfig(BaseModel):
@@ -256,6 +257,23 @@ class AirConditionerConfig(BaseModel):
     recovery_time_hours: float = 0.5
 
 
+class DistrictHeatingConfig(BaseModel):
+    """Ogrzewanie z sieci cieplowniczej (wezel cieplny w budynku wielorodzinnym).
+
+    Cieplo pochodzi spoza instalacji elektrycznej, wiec nie wplywa na rachunek za prad.
+    Grzejniki z zaworami termostatycznymi utrzymuja w sezonie grzewczym stala
+    temperature rowna nastawie bazowej budynku.
+    """
+
+    enabled: bool = False
+    name: str = "Ogrzewanie miejskie"
+    room: str = "dom"
+    # Ponizej tej sredniej biezacej temperatury zewnetrznej wezel dostarcza cieplo.
+    heating_limit_temp_c: float = 15.0
+    # Moc grzejnikow - z zapasem wzgledem obciazenia projektowego mieszkania.
+    max_thermal_kw: float = 8.0
+
+
 class BlindsConfig(BaseModel):
     enabled: bool = True
     name: str = "Rolety"
@@ -355,6 +373,7 @@ class DevicesConfig(BaseModel):
     heat_pump: HeatPumpConfig = Field(default_factory=HeatPumpConfig)
     dhw: DHWTankConfig = Field(default_factory=DHWTankConfig)
     air_conditioner: AirConditionerConfig = Field(default_factory=AirConditionerConfig)
+    district_heating: DistrictHeatingConfig = Field(default_factory=DistrictHeatingConfig)
     blinds: BlindsConfig = Field(default_factory=BlindsConfig)
     lighting: LightingConfig = Field(default_factory=LightingConfig)
     base_load: BaseLoadConfig = Field(default_factory=BaseLoadConfig)
@@ -368,7 +387,6 @@ class ScenarioConfig(BaseModel):
     id: str
     name: str
     description: str = ""
-    default_tariff_id: str = "tauron_g13s"
     location: Location = Field(default_factory=Location)
     building: BuildingConfig = Field(default_factory=BuildingConfig)
     household: HouseholdConfig = Field(default_factory=HouseholdConfig)
@@ -378,6 +396,10 @@ class ScenarioConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_references(self) -> ScenarioConfig:
+        if self.devices.district_heating.enabled and self.devices.heat_pump.enabled:
+            raise ValueError(
+                "Budynek nie moze miec jednoczesnie pompy ciepla i ogrzewania miejskiego"
+            )
         shiftable_ids = {item.id for item in self.devices.shiftables}
         charger_ids = {item.id for item in self.devices.chargers}
         for appliance in self.devices.shiftables:

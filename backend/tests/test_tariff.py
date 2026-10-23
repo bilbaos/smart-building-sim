@@ -13,7 +13,7 @@ import pytest
 
 from app.tariff.models import DayType, Season, Zone
 from app.tariff.provider import TariffProvider
-from app.tariff.registry import TariffRegistry
+from app.tariff.registry import TARIFF_ID, TariffRegistry
 
 WINTER_WORKDAY = date(2026, 1, 12)
 SUMMER_WORKDAY = date(2026, 8, 7)
@@ -21,8 +21,10 @@ SUMMER_SATURDAY = date(2026, 8, 8)
 CHRISTMAS = date(2026, 12, 25)
 
 
-def test_registry_loads_all_tariffs(tariff_registry: TariffRegistry) -> None:
-    assert {"tauron_g13s", "tauron_g12", "tauron_g11"} <= set(tariff_registry.ids())
+def test_registry_holds_only_g13s(tariff_registry: TariffRegistry) -> None:
+    """Symulator rozlicza wylacznie taryfe G13s - inne pliki nie powinny sie pojawic."""
+    assert tariff_registry.ids() == [TARIFF_ID]
+    assert tariff_registry.default().id == TARIFF_ID
 
 
 def test_season_boundaries(tariff: TariffProvider) -> None:
@@ -116,9 +118,19 @@ def test_fixed_fee_scales_with_period(tariff: TariffProvider) -> None:
     assert month == pytest.approx(week * 4.0, rel=0.05)
 
 
-def test_flat_tariff_has_single_price(tariff_registry: TariffRegistry) -> None:
-    """Taryfa jednostrefowa G11 sluzy jako punkt odniesienia bez efektu przesuniecia."""
-    provider = tariff_registry.get("tauron_g11")
-    day = datetime(2026, 1, 12)
-    prices = {provider.price_at(day + timedelta(hours=hour)).total for hour in range(24)}
-    assert len(prices) == 1
+@pytest.mark.parametrize(
+    ("hour", "expected"),
+    [
+        (6, Zone.NIGHT),
+        (7, Zone.DAY_PEAK),
+        (8, Zone.DAY_PEAK),
+        (9, Zone.DAY_OFFPEAK),
+        (16, Zone.DAY_OFFPEAK),
+        (17, Zone.DAY_PEAK),
+        (20, Zone.DAY_PEAK),
+        (21, Zone.NIGHT),
+    ],
+)
+def test_summer_zone_boundaries(tariff: TariffProvider, hour: int, expected: Zone) -> None:
+    moment = datetime.combine(SUMMER_WORKDAY, datetime.min.time()) + timedelta(hours=hour)
+    assert tariff.price_at(moment).zone is expected

@@ -1,4 +1,4 @@
-"""Urzadzenia termiczne: pompa ciepla, zasobnik CWU i klimatyzacja.
+"""Urzadzenia termiczne: pompa ciepla, zasobnik CWU, klimatyzacja i ogrzewanie miejskie.
 
 Ta grupa jest drugim - obok ladowarek - zrodlem oszczednosci, ale dziala inaczej.
 Zadnego z tych urzadzen nie da sie "przesunac w czasie" w sensie doslownym; mozna
@@ -29,10 +29,12 @@ from app.simulation.scenario import (
     AirConditionerConfig,
     BuildingConfig,
     DHWTankConfig,
+    DistrictHeatingConfig,
     HeatPumpConfig,
 )
 from app.simulation.thermal.dhw_tank import WaterTankModel
 from app.simulation.thermal.heat_pump import HeatPumpPerformance
+from app.simulation.thermal.rc_model import BuildingThermalModel
 
 #: Zapas nastawy wzgledem granicy komfortu, pokrywajacy przeregulowanie w kroku calkowania.
 SETPOINT_COMFORT_MARGIN_K = 0.2
@@ -90,7 +92,7 @@ class HeatPumpDevice(Device):
 
         Regulator zalacza sie dopiero po spadku o histereze ponizej nastawy, wiec
         nastawa rowna dolnej granicy komfortu oznaczalaby stale przebywanie poza pasmem.
-        Ograniczenie chroni kazda strategie sterowania, takze przyszly optymalizator MILP.
+        Ograniczenie chroni kazda strategie sterowania.
         """
         return self.building.comfort_min_c + self.config.hysteresis_k + SETPOINT_COMFORT_MARGIN_K
 
@@ -413,6 +415,77 @@ class AirConditionerDevice(Device):
             "cooling_kw": round(self.last_cooling_kw, 3),
             "eer": self.config.eer,
             "running_minutes": round(self.running_minutes, 1),
+        }
+
+
+class DistrictHeatingDevice(Device):
+    """Ogrzewanie miejskie - idealny regulator utrzymujacy stala temperature zima.
+
+    W mieszkaniu z wezlem cieplnym prad nie ma wplywu na ogrzewanie, dlatego model
+    nie odwzorowuje dynamiki grzejnikow. W sezonie grzewczym w kazdym kroku dostarcza
+    tyle ciepla, ile potrzeba, by temperatura na koniec kroku byla rowna nastawie
+    bazowej. Zyski od slonca i urzadzen zmniejszaja dostawe, ale nie moga jej
+    odwrocic - grzejnik nie chlodzi. Urzadzenie musi byc krokowane po wszystkich
+    zrodlach zyskow cieplnych, bo bilansuje to, co juz trafilo na magistrale.
+    """
+
+    category = DeviceCategory.THERMAL
+
+    def __init__(self, config: DistrictHeatingConfig, building: BuildingConfig) -> None:
+        super().__init__(
+            device_id="district_heating",
+            name=config.name,
+            room=config.room,
+            icon="radiator",
+            enabled=config.enabled,
+        )
+        self.config = config
+        self.building = building
+        self.model = BuildingThermalModel(
+            thermal_capacity_kwh_per_k=building.thermal_capacity_kwh_per_k,
+            heat_loss_kw_per_k=building.heat_loss_kw_per_k,
+            ventilation_kw_per_k=building.ventilation_kw_per_k,
+        )
+        self.last_thermal_kw = 0.0
+        self.heat_kwh = 0.0
+
+    def reset(self) -> None:
+        super().reset()
+        self.last_thermal_kw = 0.0
+        self.heat_kwh = 0.0
+
+    def compute_power_kw(self, ctx: DeviceContext) -> float:
+        self.last_thermal_kw = 0.0
+        if ctx.outdoor_running_mean_c >= self.config.heating_limit_temp_c:
+            self.state = DeviceState.IDLE
+            return 0.0
+
+        free_temp_c = self.model.predict(
+            indoor_temp_c=ctx.indoor_temp_c,
+            outdoor_temp_c=ctx.weather.temperature_c,
+            hvac_thermal_kw=ctx.bus.hvac_thermal_kw,
+            solar_gain_kw=ctx.bus.solar_gain_kw,
+            internal_gain_kw=ctx.bus.internal_gain_kw,
+            hours=ctx.step_hours,
+        )
+        deficit_k = self.building.base_setpoint_c - free_temp_c
+        thermal_kw = _clamp(
+            deficit_k * self.building.thermal_capacity_kwh_per_k / max(ctx.step_hours, 1e-6),
+            0.0,
+            self.config.max_thermal_kw,
+        )
+        ctx.bus.hvac_thermal_kw += thermal_kw
+        self.last_thermal_kw = thermal_kw
+        self.heat_kwh += thermal_kw * ctx.step_hours
+        self.state = DeviceState.HEATING if thermal_kw > 0.0 else DeviceState.IDLE
+        return 0.0
+
+    def detail(self) -> dict[str, Any]:
+        return {
+            "setpoint_c": self.building.base_setpoint_c,
+            "thermal_kw": round(self.last_thermal_kw, 3),
+            "heat_kwh": round(self.heat_kwh, 3),
+            "heating_limit_temp_c": self.config.heating_limit_temp_c,
         }
 
 

@@ -2,8 +2,8 @@
 
 Strategia jest jedynym miejscem, w ktorym scenariusz bazowy rozni sie od
 zoptymalizowanego. Otrzymuje pelny obraz swiata oraz krzywa cen na horyzoncie
-planowania i zwraca liste komend do urzadzen. Taki podzial pozwala dolozyc
-optymalizacje MILP bez zmiany silnika symulacji.
+planowania i zwraca liste komend do urzadzen. Taki podzial pozwala zmieniac
+algorytm sterowania bez zmiany silnika symulacji.
 """
 
 from __future__ import annotations

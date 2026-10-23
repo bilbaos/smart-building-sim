@@ -30,6 +30,15 @@ budynku. Model jednopojemnosciowy nie odwzorowuje osobno bezwladnosci przegrod i
 wiec reakcja na zmiane nastawy jest szybsza niz w rzeczywistym budynku - dlatego planer nie
 opiera decyzji na krotkich, kilkunastominutowych oknach.
 
+**Ogrzewanie miejskie** (scenariusz mieszkania, `DistrictHeatingDevice`). Cieplo z wezla
+cieplnego nie przechodzi przez licznik energii elektrycznej, wiec zima prad nie wplywa na
+temperature w mieszkaniu. Model nie odwzorowuje grzejnikow: gdy srednia biezaca
+temperatura zewnetrzna jest ponizej granicy grzania (15 C), w kazdym kroku dostarcza
+`Q = max(0, (T_nastawy - T_swobodna) * C / dt)`, gdzie `T_swobodna` to temperatura po kroku
+bez ogrzewania, ze wszystkimi zyskami z tego kroku. Temperatura jest wiec stala (21,5 C),
+a grzejnik nie chlodzi - nadwyzka zyskow slonecznych podnosi temperature. Metryki komfortu
+cieplnego maja dla mieszkania znaczenie praktycznie tylko latem.
+
 ## Pompa ciepla
 
 COP jako ulamek sprawnosci obiegu Carnota (`simulation/thermal/heat_pump.py`):
@@ -120,7 +129,7 @@ YAML oznaczony `[szac.]`.
 | Klimatyzator | Daikin Perfera FTXM35R / RXM35R5V1B9, A+++ | Pdesignc 3,4 kW, SEER 8,7 | EPREL 1179263 |
 | Lodowka | Samsung RB38C7AGWS9, 387 l, A | 87 kWh/rok (srednio 9,9 W) | EPREL 2101763 |
 | Wallbox i samochod | Zaptec Go 2 (11 kW) + Volkswagen ID.3 (58 kWh netto, AC 11 kW) | prad minimalny 6 A (IEC 61851-1) = 4,14 kW przy trzech fazach; sprawnosc ladowania 93,5% | IEC 61851-1; pomiary ADAC |
-| Instalacja PV | 14 x Jinko Tiger Neo JKM430N-54HL4R-V (6,02 kWp), Fronius Symo GEN24 6.0 Plus | 1082,6 kWh/kWp/rok dla Krakowa, 35 st., poludnie (PR ~0,80) | PVGIS |
+| Instalacja PV | 14 x Jinko Tiger Neo JKM430N-54HL4R-V (6,02 kWp), Fronius Symo GEN24 6.0 Plus | 1090,0 kWh/kWp/rok dla Wroclawia, 35 st., poludnie (PR ~0,80) | PVGIS-SARAH3 2005-2023 |
 | Magazyn energii | BYD Battery-Box Premium HVS 10.2 | 10,24 kWh; moc 6 kW (limit falownika); sam akumulator >= 0,96 sprawnosci cyklu; system AC-AC ~0,90 (szacunek z iloczynu sprawnosci) | karta BYD; HTW Berlin, Stromspeicher-Inspektion 2025 |
 
 Szacunkami pozostaja: podzial cykli AGD na fazy (sumy energii i czasy zgadzaja sie z EPREL
@@ -139,7 +148,8 @@ moca jest w modelu nieco zbyt korzystne.
 
 Pompa 9 kW jest dobrana do budynku tak jak w praktyce: obciazenie projektowe przy -20 C
 wynosi `UA * (21 - (-20)) = 0,27 * 41 = 11,1 kW`, wiec w najzimniejsze dni brakujace ~2 kW
-pokrywa grzalka. Przy temperaturach typowych dla zimy w Krakowie sprezarka wystarcza sama.
+pokrywa grzalka. Temperatura projektowa Wroclawia (II strefa klimatyczna) to -18 C, a przy
+temperaturach typowych dla tamtejszej zimy sprezarka wystarcza sama.
 
 Trzy mechanizmy modelu wynikaja wprost z tych danych:
 
@@ -149,14 +159,14 @@ Trzy mechanizmy modelu wynikaja wprost z tych danych:
 - **Minimalny prad ladowania** - samochod nie laduje sie ponizej 6 A, wiec uklad
   zarzadzania moca, ktory musialby zejsc ponizej `min_power_kw`, wstrzymuje ladowanie.
 - **Moc pozostala na przylaczu** - wallbox 11 kW na przylaczu 3 x 16 A nie dostanie pelnej
-  mocy, gdy pracuje cokolwiek innego. Planer regulowy i model MILP licza zapotrzebowanie na
+  mocy, gdy pracuje cokolwiek innego. Planer regulowy liczy zapotrzebowanie na
   ladowanie moca, ktora zostaje po prognozowanym obciazeniu, a nie moca znamionowa.
 
 ## Otoczenie
 
 | Element | Model |
 | --- | --- |
-| Pogoda | Open-Meteo (archiwum lub prognoza) z pamiecia podreczna na dysku; przy braku sieci generator syntetyczny o przebiegu dobowym i sezonowym |
+| Pogoda | Open-Meteo z pamiecia podreczna na dysku: pogoda rzeczywista z archiwum ERA5, prognoza planera z archiwalnych przebiegow modeli (Previous Runs API); przy braku sieci generator syntetyczny dopasowany do klimatu Wroclawia - szczegoly ponizej |
 | Obecnosc | dobowy plan losowany deterministycznie z ziarna i numeru dnia: pobudka, wyjscie i powrot w dni robocze, sen |
 | Ciepla woda | zdarzenia rozbioru (kapiele i pobory krotkie) rozlozone wokol pobudki i wieczora |
 | Zgloszenia uzytkownika | reguly scenariusza: liczba cykli na tydzien, przedzial godziny zgloszenia, czas na wykonanie |
@@ -165,7 +175,54 @@ Trzy mechanizmy modelu wynikaja wprost z tych danych:
 Wszystkie losowania korzystaja z jednego generatora o zadanym ziarnie. Dane wejsciowe
 powstaja **raz** i sa wstrzykiwane do obu przebiegow - to warunek uczciwosci porownania.
 
+### Pogoda i prognoza
+
+Budynki leza we Wroclawiu (51,1079 N, 17,0385 E). Czas symulacji to czas lokalny
+`Europe/Warsaw` - ten sam, w ktorym zdefiniowane sa strefy taryfy.
+
+- **Pogoda rzeczywista** - temperatura, zachmurzenie i promieniowanie calkowite z archiwum
+  Open-Meteo (reanaliza ERA5); ostatnie dni, ktorych archiwum jeszcze nie ma, pochodza z
+  API prognoz. Dane sa pobierane w UTC i przeliczane na czas lokalny z uwzglednieniem
+  zmiany czasu. Open-Meteo zapytane w strefie lokalnej stosuje jedno przesuniecie dla
+  calego zapytania (biezace, a nie z danego dnia), co przesuwaloby pogode o godzine.
+- **Promieniowanie** - wartosc z Open-Meteo jest srednia z godziny poprzedzajacej
+  znacznik czasu. Efektywne zachmurzenie wyznacza sie z ilorazu tej sredniej i sredniej
+  promieniowania bezchmurnego z tej samej godziny (model Haurwitza), a nastepnie tym
+  samym modelem odtwarza sie GHI, DNI i DHI w kazdej minucie.
+- **Prognoza planera** - planer nie widzi pogody rzeczywistej. Dostaje prognoze w postaci
+  dostepnej w chwili planowania: godziny odlegle o mniej niz dobe z prognozy biezacej,
+  kolejne z prognozy wydanej dobe wczesniej itd. (Open-Meteo Previous Runs API). Raport
+  zapisuje zrodlo w polu `forecast_source`: `open-meteo` albo `perfect`, gdy prognoz nie
+  bylo i planer dostal pogode rzeczywista.
+
+Weryfikacja ze stacja IMGW Wroclaw-Strachowice (dane godzinowe 2024):
+
+| Szereg | Temperatura MAE | Temperatura RMSE | Zachmurzenie MAE |
+| --- | --- | --- | --- |
+| Archiwum ERA5 (pogoda symulacji) | 0,97 K (blad sredni -0,25 K, r = 0,989) | 1,32 K | 18,6 pkt % |
+| Prognoza na biezaca dobe | 0,75 K | - | - |
+| Prognoza na nastepna dobe | 1,11 K | 1,44 K | 20,4 pkt % |
+| Prognoza na druga dobe | 1,27 K | - | - |
+
+Srednie miesieczne ERA5 roznia sie od stacji o mniej niz 0,5 K. Szereg w symulacji
+odtwarza wartosci godzinowe Open-Meteo bez bledu (sprawdzone dla tygodni w styczniu, lipcu
+i podczas zmiany czasu), a Slonce goruje o 12:00 zima i o 12:54 latem, zgodnie z dlugoscia
+geograficzna Wroclawia.
+
+**Generator syntetyczny** (tryb offline i testy) odtwarza klimat Wroclawia:
+
+- przebieg roczny temperatury dopasowany do srednich dobowych ERA5 1991-2020
+  (`9,75 - 10,3 cos(2 pi (doy - 18) / 365)`),
+- amplituda dobowa od ok. 2,5 K zima do 4,9 K latem,
+- wolnozmienne odchylki synoptyczne AR(1) o odchyleniu 3,8 K i autokorelacji dobowej 0,83,
+- zachmurzenie efektywne dopasowane do miesiecznych sum GHI z ERA5 2005-2023: generator
+  daje ok. 1125 kWh/m2/rok wobec 1148 kWh/m2/rok w ERA5 i 1147 kWh/m2/rok w PVGIS-SARAH3.
+
 ## Taryfa
+
+Wszystkie scenariusze sa rozliczane w taryfie TAURON G13s "Tanie Godziny". Strefy
+(TAURON Dystrybucja): zima noc 21-7, szczyt 7-10 i 15-21, poza szczytem 10-15; latem
+szczyt 7-9 i 17-21, poza szczytem 9-17; w dni wolne obowiazuja nizsze stawki.
 
 `TariffDefinition` opisuje cztery zestawy 24 stawek godzinowych (zima/lato x dzien
 roboczy/wolny), harmonogram stref dystrybucyjnych (`night`, `day_offpeak`, `day_peak`),
@@ -182,84 +239,27 @@ Oplaty stale sa doliczane proporcjonalnie do dlugosci okna symulacji, dzieki cze
 tygodnia mozna ekstrapolowac na miesiac i rok. Metryka rozliczeniowa raportu to **cena
 srednia wazona** poborem: suma kosztu energii i dystrybucji podzielona przez pobrana energie.
 
-## Model optymalizacji MILP
+## Planer regulowy
 
-Modul `control/milp.py` planuje **wspolnie** dwie grupy odbiornikow, ktore konkuruja o moc
-przylacza: nieprzerywalne cykle AGD i ladowanie. Planer regulowy decyduje o nich po kolei,
-wiec urzadzenie planowane pierwsze moze zajac najtansza godzine, choc drugie zyskaloby na
-niej wiecej.
+Strategia `optimized` (`control/rule_based.py`) przelicza plan co godzine w schemacie
+rolling horizon, na podstawie krzywej cen i prognozy pogody na 36 godzin. Decyzje, ktorych
+wykonanie juz sie zaczelo, nie sa cofane.
 
-### Zmienne
-
-| Zmienna | Typ | Znaczenie |
-| --- | --- | --- |
-| `x[a, t]` | binarna | cykl AGD `a` startuje w minucie `t` horyzontu |
-| `y[c, s]` | binarna | ladowarka `c` pracuje w kwadransie `s` |
-| `p[c, s]` | ciagla, `[0, P_max]` | moc ladowania ladowarki `c` w kwadransie `s` |
-| `d[c]` | ciagla >= 0 | niedobor czasu ladowania (ograniczenie miekkie) |
-| `o[s]` | ciagla >= 0 | przekroczenie mocy przylacza w kwadransie `s` (ograniczenie miekkie) |
-
-Kandydaci `t` sa probkowani co 5 minut w przedziale wyznaczonym przez najwczesniejszy
-mozliwy start i termin; siatka mocy ma rozdzielczosc kwadransu.
-
-### Ograniczenia
-
-```
-(1)  suma_t x[a, t] = 1                                    dla kazdego cyklu a
-(2)  suma_t t * x[a, t] >= suma_t (t + czas_p) * x[p, t]    gdy a zalezy od urzadzenia p
-(3)  P_min[c] * y[c, s] <= p[c, s] <= P_max[c] * y[c, s]
-(4)  suma_s minuty[c, s] * p[c, s] / P_max[c] + d[c] >= potrzebne_minuty[c]
-(5)  suma_a szczyt[a, t, s] * x[a, t] + suma_c p[c, s]
-         <= moc_umowna - zajete[s] + o[s]                  dla kazdego kwadransu s
-```
-
-Ograniczenie (1) jest rownoscia, bo zgloszonego cyklu nie wolno pominac. Ograniczenie (2)
-zapisuje zaleznosc urzadzen (suszarka nie ruszy przed koncem prania) jako warunek liniowy -
-w planerze regulowym ta sama zaleznosc wymaga planowania w ustalonej kolejnosci, a termin
-urzadzenia nadrzednego jest skracany tak, by zalezne zdazylo przed swoim. Ograniczenie (3)
-czyni moc ladowania wielkoscia polciagla: ladowarka jest wylaczona albo pracuje miedzy moca
-minimalna (6 A dla samochodu) a znamionowa. Zapotrzebowanie (4) jest wyrazone w minutach
-pracy pelna moca, wiec kwadrans ladowania moca czesciowa pokrywa je proporcjonalnie. Przy
-ladowaniu wylacznie pelna moca wallbox o mocy rownej mocy umownej nie miescilby sie w (5) przy
-zadnym innym obciazeniu i solver wybieralby niedobor zamiast ladowania. Wartosc
-`zajete[s]` to prognoza obciazenia nieprzesuwalnego (ogrzewanie, CWU, oswietlenie,
-obciazenie bytowe) powiekszona o decyzje podjete wczesniej i niecofane.
-
-### Funkcja celu
-
-```
-min  suma_a suma_t koszt[a, t] * x[a, t]
-   + suma_c suma_s koszt[c, s] * p[c, s] / P_max[c]
-   + 5 PLN/min * suma_c d[c]
-   + 50 PLN/kW  * suma_s o[s]
-```
-
-`koszt[a, t]` jest liczony na siatce **minutowej**, wiec cykl rozciagniety na kilka godzin
-cenowych jest wyceniony dokladnie; dla urzadzen, ktore lepiej uruchamiac pod nieobecnosc
-domownikow, dochodzi kara za start w godzinach obecnosci. Do kazdego kosztu dodawany jest
-mikroskopijny czynnik proporcjonalny do numeru kwadransu - przy rownym koszcie wybrany
-zostaje termin wczesniejszy, wiec rozwiazanie jest jednoznaczne i przebieg powtarzalny.
-
-Obie kary sa **miekkie** i celowo wysokie. Twarde ograniczenie mocy uczynilo by model
-niewykonalnym w chwilach, gdy sama prognoza obciazenia nieprzesuwalnego wyczerpuje moc
-umowna; w rzeczywistej instalacji zadziala wtedy uklad zarzadzania moca, a niewykonany cykl
-AGD bylby naruszeniem komfortu.
-
-### Sprzezenie z symulacja
-
-Model jest przeliczany w schemacie rolling horizon, w tych samych chwilach co plan
-regulowy: gdy pojawia sie nowe zgloszenie AGD albo zmieni sie termin ladowania. Solverem
-jest CBC dolaczony do PuLP, z limitem czasu 5 sekund - plan musi byc gotowy w obrebie
-jednego kroku symulacji, takze w trybie na zywo.
-
-Sterowanie buforami termicznymi, roletami i magazynem energii pozostaje regulowe. Dotyczy
-procesow ciaglych opisanych modelami nieliniowymi (COP zalezny od temperatury,
-stratyfikacja zasobnika), ktorych nie da sie wiernie zapisac w tym samym modelu liniowym, a
-linearyzacja wprowadzilaby blad wiekszy niz zysk z optymalizacji.
-
-Gdy solver jest niedostepny, przekroczy limit czasu albo zwroci rozwiazanie
-niedopuszczalne, strategia **wraca do planera regulowego**. Liczniki `solved_count` i
-`fallback_count` pozwalaja sprawdzic w tescie, ze przebieg faktycznie korzystal z modelu.
+- **Cykle AGD** - dla kazdego zgloszenia wybierany jest najtanszy start (kandydaci co
+  5 minut, koszt liczony na siatce minutowej), przy ktorym cykl skonczy sie przed terminem,
+  a suma mocy nie przekroczy mocy przylacza. Zaplanowany cykl rezerwuje swoj profil mocy w
+  tabeli rezerwacji; urzadzenie zalezne (suszarka) dostaje start po koncu nadrzednego, a
+  termin nadrzednego jest skracany tak, by zalezne zdazylo. Urzadzenia `prefer_absent`
+  (odkurzacz) dostaja kare za start pod obecnosc domownikow.
+- **Ladowanie** - wybierane sa najtansze godziny do pokrycia potrzebnej energii; w godzinie,
+  w ktorej przylacze jest czesciowo zajete, liczy sie tylko moc, ktora zostala.
+- **Bufory cieplne** - cena biezaca jest tania, gdy lezy ponizej 35. percentyla krzywej, a w
+  ciagu 5 godzin bedzie o 15% wyzsza (przegrzewanie budynku, podgrzanie CWU na zapas), i
+  droga, gdy przekracza 70. percentyl, a w ciagu 5 godzin bedzie o 10% nizsza (obnizenie
+  nastawy). Przegrzewanie wymaga zapasu mocy pompy ciepla (80%) i jej pracy w ostatnich
+  6 godzinach; latem analogicznie dziala wychladzanie klimatyzacja.
+- **Magazyn energii** - ladowanie z sieci ponizej 25. percentyla cen, oddawanie powyzej
+  75. percentyla, poza tym autokonsumpcja.
 
 ## Metryki komfortu
 

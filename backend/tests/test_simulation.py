@@ -12,10 +12,13 @@ szybki.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
-from conftest import WINTER_START  # katalog testow jest w sciezce importu pytest
+from conftest import (  # katalog testow jest w sciezce importu pytest
+    SUMMER_START,
+    WINTER_START,
+)
 
 from app.control.registry import BASELINE, OPTIMIZED
 from app.metrics.comparison import build_comparison
@@ -45,12 +48,12 @@ def run(
     *,
     seed: int = 0,
     days: float = DAYS,
+    start: datetime = WINTER_START,
 ) -> SimulationResult:
     config = SimulationConfig(
         scenario_id=scenario.id,
-        tariff_id=scenario.default_tariff_id,
         strategy=strategy,
-        start=WINTER_START,
+        start=start,
         days=days,
         seed=seed,
         mode=SimulationMode.BATCH,
@@ -110,7 +113,6 @@ class TestDeterminism:
     ) -> None:
         config = SimulationConfig(
             scenario_id=scenario.id,
-            tariff_id=scenario.default_tariff_id,
             strategy=OPTIMIZED,
             start=WINTER_START,
             days=0.5,
@@ -191,7 +193,6 @@ class TestRunInvariants:
     ) -> None:
         config = SimulationConfig(
             scenario_id=scenario.id,
-            tariff_id=scenario.default_tariff_id,
             strategy=OPTIMIZED,
             start=WINTER_START,
             days=DAYS,
@@ -213,7 +214,6 @@ class TestFairComparison:
     ) -> None:
         config = SimulationConfig(
             scenario_id=scenario.id,
-            tariff_id=scenario.default_tariff_id,
             strategy=BASELINE,
             start=WINTER_START,
             days=DAYS,
@@ -287,13 +287,40 @@ class TestFairComparison:
         assert cheap_share(optimized_result) > cheap_share(baseline_result)
 
 
+class TestApartmentDistrictHeating:
+    """W mieszkaniu z ogrzewaniem miejskim prad nie wplywa na temperature zima."""
+
+    def test_winter_temperature_is_constant(
+        self, service: SimulationService, scenarios: dict[str, ScenarioConfig]
+    ) -> None:
+        apartment = scenarios["apartment"]
+        result = run(service, apartment, OPTIMIZED, days=1.0)
+
+        temperatures = [sample.indoor_temp_c for sample in result.samples]
+        assert max(temperatures) - min(temperatures) < 0.1
+        assert sum(temperatures) / len(temperatures) == pytest.approx(
+            apartment.building.base_setpoint_c, abs=0.05
+        )
+        assert result.comfort.indoor_below_band_minutes == 0.0
+        assert result.device_energy_kwh["district_heating"] == 0.0
+        heating = next(item for item in result.final_snapshots if item.id == "district_heating")
+        assert heating.detail["heat_kwh"] > 0.0
+
+    def test_summer_heating_is_off(
+        self, service: SimulationService, scenarios: dict[str, ScenarioConfig]
+    ) -> None:
+        result = run(service, scenarios["apartment"], OPTIMIZED, days=1.0, start=SUMMER_START)
+
+        heating = next(item for item in result.final_snapshots if item.id == "district_heating")
+        assert heating.detail["heat_kwh"] == 0.0
+
+
 class TestSimulationService:
     def test_batch_run_is_persisted_with_report(
         self, service: SimulationService, scenario: ScenarioConfig
     ) -> None:
         request = SimulationRequest(
             scenario_id=scenario.id,
-            tariff_id=scenario.default_tariff_id,
             strategy=OPTIMIZED,
             start=WINTER_START,
             days=1.0,
@@ -313,7 +340,6 @@ class TestSimulationService:
     ) -> None:
         request = ComparisonRequest(
             scenario_id=scenario.id,
-            tariff_id=scenario.default_tariff_id,
             start=WINTER_START,
             days=1.0,
             seed=2,

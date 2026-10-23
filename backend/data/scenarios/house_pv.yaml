@@ -5,16 +5,15 @@ description: >-
   (Jinko Tiger Neo, falownik hybrydowy Fronius Symo GEN24) i magazyn energii BYD
   10,2 kWh. Pozwala zbadac, jak optymalizacja cenowa laczy sie z maksymalizacja
   autokonsumpcji energii z wlasnego zrodla.
-default_tariff_id: tauron_g13s
 
 # Urzadzenia AGD, pompa ciepla, zasobnik CWU, klimatyzator i wallbox sa takie same jak
 # w scenariuszu referencyjnym - zrodla parametrow opisano w default.yaml i docs/modele.md.
 
 location:
-  name: Krakow
-  latitude: 50.0647
-  longitude: 19.9450
-  utc_offset_hours: 1.0
+  name: Wroclaw
+  latitude: 51.1079
+  longitude: 17.0385
+  timezone: Europe/Warsaw
 
 building:
   floor_area_m2: 140.0
@@ -165,8 +164,9 @@ devices:
     fridge_period_minutes: 60
 
   # 14 modulow Jinko Tiger Neo JKM430N-54HL4R-V (430 Wp) = 6,02 kWp, falownik Fronius
-  # Symo GEN24 6.0 Plus. PVGIS (Krakow, 35 st., azymut 180, straty systemu 14 %):
-  # 1082,6 kWh/kWp/rok, co przy napromieniowaniu plaszczyzny modulow odpowiada PR ~0,80.
+  # Symo GEN24 6.0 Plus. PVGIS-SARAH3 2005-2023 (Wroclaw, 35 st., azymut 180, straty
+  # systemu 14 %): 1090,0 kWh/kWp/rok przy napromieniowaniu plaszczyzny modulow
+  # 1361 kWh/m2/rok, co odpowiada PR ~0,80.
   pv:
     enabled: true
     name: Instalacja PV 6 kWp (Jinko Tiger Neo + Fronius GEN24)

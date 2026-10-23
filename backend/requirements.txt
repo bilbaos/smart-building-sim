@@ -9,3 +9,4 @@ PyYAML==6.0.2
 pandas==2.2.3
 PuLP==2.9.0
 holidays==0.63
+tzdata==2026.3

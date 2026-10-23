@@ -5,13 +5,12 @@ description: >-
   klimatyzacja sa wylaczone, a jedynym magazynem energii pozostaje elektryczny
   podgrzewacz CWU. Scenariusz pokazuje, ile mozna zyskac wylacznie na przesunieciu
   cykli AGD i ladowania, bez bezwladnosci cieplnej budynku.
-default_tariff_id: tauron_g13s
 
 location:
-  name: Krakow
-  latitude: 50.0647
-  longitude: 19.9450
-  utc_offset_hours: 1.0
+  name: Wroclaw
+  latitude: 51.1079
+  longitude: 17.0385
+  timezone: Europe/Warsaw
 
 building:
   floor_area_m2: 62.0
@@ -119,6 +118,14 @@ devices:
 
   air_conditioner:
     enabled: false
+
+  # Wezel cieplny bloku - zima grzejniki utrzymuja stale 21,5 C niezaleznie od pradu.
+  # Temperatura w mieszkaniu zmienia sie wiec tylko poza sezonem grzewczym.
+  district_heating:
+    enabled: true
+    name: Ogrzewanie miejskie (wezel cieplny)
+    heating_limit_temp_c: 15.0
+    max_thermal_kw: 8.0
 
   blinds:
     enabled: true

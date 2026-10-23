@@ -5,6 +5,10 @@
  * ``useAction`` polecenie wywolywane przez uzytkownika. Oba warianty pilnuja, zeby
  * odpowiedz zapytania porzuconego (np. po zmianie scenariusza) nie nadpisala stanu
  * juz nieaktualnym wynikiem.
+ *
+ * ``loading`` oznacza ladowanie dla nowych kluczy. Odswiezenie przez ``reload`` przy
+ * tych samych kluczach odbywa sie w tle - widok zachowuje dotychczasowe dane, zamiast
+ * na chwile zastepowac je wskaznikiem ladowania (co przewijaloby strone na gore).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -39,17 +43,22 @@ export function useResource<T>(
 
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
+  const loadedKeyRef = useRef<string | null>(null);
+  const keySignature = JSON.stringify(keys);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
+    if (loadedKeyRef.current !== keySignature) {
+      setLoading(true);
+      setError(null);
+    }
 
     loaderRef
       .current()
       .then((value) => {
         if (active) {
           setData(value);
+          setError(null);
         }
       })
       .catch((cause: unknown) => {
@@ -59,6 +68,7 @@ export function useResource<T>(
       })
       .finally(() => {
         if (active) {
+          loadedKeyRef.current = keySignature;
           setLoading(false);
         }
       });
@@ -69,7 +79,7 @@ export function useResource<T>(
     // Zaleznosci sa przekazywane przez wywolujacego - funkcja ``loader`` jest
     // tworzona na nowo przy kazdym renderze, wiec nie moze byc kluczem efektu.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...keys, nonce]);
+  }, [keySignature, nonce]);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
 

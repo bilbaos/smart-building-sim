@@ -28,12 +28,6 @@ class Settings(BaseSettings):
 
     database_url: str = f"sqlite:///{(BASE_DIR / 'data' / 'simulations.db').as_posix()}"
 
-    # Domyslna lokalizacja budynku (Krakow) - uzywana przez model sloneczny i Open-Meteo.
-    latitude: float = 50.0647
-    longitude: float = 19.9450
-    timezone: str = "Europe/Warsaw"
-    utc_offset_hours: float = 1.0
-
     # Gdy False, klient pogody nie probuje polaczen sieciowych i od razu uzywa
     # generatora syntetycznego. Przydatne w testach i przy pracy offline.
     allow_network: bool = True

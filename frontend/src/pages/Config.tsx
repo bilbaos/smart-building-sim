@@ -1,8 +1,9 @@
 /**
  * Konfigurator przebiegu.
  *
- * Formularz jest budowany z katalogu backendu (scenariusze, taryfy, strategie), wiec
- * lista opcji nie jest powielona w kodzie interfejsu. Uruchomic mozna dwie rzeczy:
+ * Formularz jest budowany z katalogu backendu (scenariusze, strategie), wiec lista
+ * opcji nie jest powielona w kodzie interfejsu. Rozliczenie zawsze odbywa sie w
+ * taryfie TAURON G13s - backend udostepnia tylko ja. Uruchomic mozna dwie rzeczy:
  * pojedynczy przebieg (wsadowy albo na zywo) oraz porownanie pary scenariuszy na
  * wspolnych danych wejsciowych - to drugie jest wlasciwym eksperymentem pracy, dlatego
  * jest domyslnie wyroznione.
@@ -31,7 +32,6 @@ export function Config() {
   );
 
   const [scenarioId, setScenarioId] = useState('');
-  const [tariffId, setTariffId] = useState('');
   const [strategy, setStrategy] = useState('');
   const [startDay, setStartDay] = useState('');
   const [days, setDays] = useState(7);
@@ -40,23 +40,19 @@ export function Config() {
   const [speed, setSpeed] = useState(60);
 
   const scenarios = catalog.data?.[0] ?? [];
-  const tariffs = catalog.data?.[1] ?? [];
+  const tariff = catalog.data?.[1][0] ?? null;
+  const tariffId = tariff?.id ?? '';
   const strategies = catalog.data?.[2] ?? [];
 
-  // Pierwszy scenariusz z katalogu wyznacza takze domyslna taryfe - dzieki temu
-  // formularz od razu opisuje spojna konfiguracje.
   useEffect(() => {
-    if (scenarios.length === 0 || scenarioId) {
-      return;
+    if (scenarios.length > 0 && !scenarioId) {
+      setScenarioId(scenarios[0].id);
     }
-    const first = scenarios[0];
-    setScenarioId(first.id);
-    setTariffId(first.default_tariff_id);
   }, [scenarios, scenarioId]);
 
   useEffect(() => {
     if (!strategy && strategies.length > 0) {
-      const optimizing = strategies.find((item) => item.optimizing && item.available);
+      const optimizing = strategies.find((item) => item.optimizing);
       setStrategy((optimizing ?? strategies[0]).id);
     }
   }, [strategies, strategy]);
@@ -65,7 +61,6 @@ export function Config() {
     () => scenarios.find((item) => item.id === scenarioId) ?? null,
     [scenarios, scenarioId],
   );
-  const tariff = useMemo(() => tariffs.find((item) => item.id === tariffId) ?? null, [tariffs, tariffId]);
 
   const curve = useResource(
     () => (tariffId ? api.tariffCurve(tariffId, startDay || undefined) : Promise.resolve(null)),
@@ -75,7 +70,6 @@ export function Config() {
   const simulation = useAction(() =>
     api.createSimulation({
       scenario_id: scenarioId,
-      tariff_id: tariffId,
       strategy,
       start: startDay ? `${startDay}T00:00:00` : null,
       days,
@@ -88,14 +82,13 @@ export function Config() {
   const comparison = useAction(() =>
     api.createComparison({
       scenario_id: scenarioId,
-      tariff_id: tariffId,
       start: startDay ? `${startDay}T00:00:00` : null,
       days,
       seed,
     }),
   );
 
-  const ready = Boolean(scenarioId && tariffId && strategy);
+  const ready = Boolean(scenarioId && strategy);
   const busy = simulation.pending || comparison.pending;
 
   const runSimulation = async () => {
@@ -136,13 +129,7 @@ export function Config() {
                 <select
                   className="field-input"
                   value={scenarioId}
-                  onChange={(event) => {
-                    const next = scenarios.find((item) => item.id === event.target.value);
-                    setScenarioId(event.target.value);
-                    if (next) {
-                      setTariffId(next.default_tariff_id);
-                    }
-                  }}
+                  onChange={(event) => setScenarioId(event.target.value)}
                 >
                   {scenarios.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -152,20 +139,10 @@ export function Config() {
                 </select>
               </label>
 
-              <label className="block">
+              <div className="block">
                 <span className="field-label">Taryfa</span>
-                <select
-                  className="field-input"
-                  value={tariffId}
-                  onChange={(event) => setTariffId(event.target.value)}
-                >
-                  {tariffs.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <p className="field-input text-slate-300">{tariff?.name ?? '-'}</p>
+              </div>
             </div>
 
             {scenario && (
@@ -232,9 +209,8 @@ export function Config() {
                   onChange={(event) => setStrategy(event.target.value)}
                 >
                   {strategies.map((item) => (
-                    <option key={item.id} value={item.id} disabled={!item.available}>
+                    <option key={item.id} value={item.id}>
                       {item.name}
-                      {item.available ? '' : ' (niedostepna)'}
                     </option>
                   ))}
                 </select>

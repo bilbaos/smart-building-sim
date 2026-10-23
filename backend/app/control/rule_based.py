@@ -133,10 +133,10 @@ class PriceAwareRuleStrategy:
         self._table.reserve(UNCONTROLLED_RESERVATION_ID, ctx.prices.start, profile)
 
     def _plan_flexible(self, ctx: ControlContext) -> list[Command]:
-        """Planuje odbiorniki elastyczne: cykle AGD i ladowanie.
+        """Planuje odbiorniki elastyczne: najpierw cykle AGD, potem ladowanie.
 
-        Punkt rozszerzenia dla optymalizacji MILP, ktora obie grupy planuje razem -
-        konkuruja o te sama moc przylacza, wiec ich harmonogramy sa ze soba sprzezone.
+        Obie grupy konkuruja o te sama moc przylacza - ladowanie dostaje moc, ktora
+        zostaje po zarezerwowaniu cykli AGD.
         """
         commands = self._plan_appliances(ctx)
         commands.extend(self._plan_chargers(ctx))

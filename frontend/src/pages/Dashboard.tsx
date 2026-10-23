@@ -38,6 +38,12 @@ const STATUS_LABELS: Record<string, string> = {
   error: 'Blad',
 };
 
+const WEATHER_SOURCE_LABELS: Record<string, string> = {
+  'open-meteo': 'Open-Meteo',
+  synthetic: 'syntetyczna',
+  perfect: 'idealna (pogoda rzeczywista)',
+};
+
 /** Odstep odpytywania stanu przebiegu na zywo - telemetria idzie WebSocketem, tu tylko postep. */
 const STATUS_POLL_MS = 4000;
 
@@ -127,10 +133,13 @@ function RunView({ runId }: { runId: string }) {
     [devices, selectedDeviceId],
   );
 
-  if (status.loading || stored.loading) {
+  // Wskaznik ladowania tylko przed pierwszymi danymi - zastapienie nim calej strony
+  // w trakcie przebiegu gubiloby pozycje przewijania.
+  const nothingToShow = !isLive && !report && samples.length === 0;
+  if (status.loading || (stored.loading && nothingToShow)) {
     return <Loader label="Wczytywanie przebiegu..." />;
   }
-  if (!report && !isLive && samples.length === 0) {
+  if (nothingToShow) {
     return (
       <div className="space-y-4">
         <ErrorBanner
@@ -169,6 +178,14 @@ function RunView({ runId }: { runId: string }) {
             <p className="mt-1 text-xs text-slate-500">
               {scenario?.name ?? scenarioId} - {report?.tariff_name ?? tariffId} - strategia{' '}
               {report?.strategy ?? live?.strategy}
+              {report && (
+                <>
+                  {' '}
+                  - pogoda {WEATHER_SOURCE_LABELS[report.weather_source] ?? report.weather_source},
+                  prognoza planera{' '}
+                  {WEATHER_SOURCE_LABELS[report.forecast_source] ?? report.forecast_source}
+                </>
+              )}
             </p>
           </div>
 

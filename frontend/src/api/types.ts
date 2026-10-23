@@ -6,7 +6,7 @@
  * ujawnia sie od razu w kompilacji TypeScriptu.
  */
 
-export type Zone = 'night' | 'day_offpeak' | 'day_peak' | 'cheap' | 'expensive' | 'flat';
+export type Zone = 'night' | 'day_offpeak' | 'day_peak';
 
 export type DeviceCategory =
   | 'shiftable'
@@ -109,7 +109,6 @@ export interface ScenarioSummary {
   id: string;
   name: string;
   description: string;
-  default_tariff_id: string;
   location: string;
   floor_area_m2: number;
   residents: number;
@@ -129,7 +128,6 @@ export interface StrategyView {
   name: string;
   description: string;
   optimizing: boolean;
-  available: boolean;
 }
 
 export interface ComfortMetrics {
@@ -205,6 +203,8 @@ export interface RunReport {
   days: number;
   seed: number;
   weather_source: string;
+  /** `open-meteo` - planer uzywal prognoz archiwalnych, `perfect` - pogody rzeczywistej. */
+  forecast_source: string;
   energy: EnergySummary;
   cost: CostBreakdown;
   weighted_average_price_pln_per_kwh: number;
@@ -317,7 +317,6 @@ export interface LiveRunView {
 
 export interface SimulationRequest {
   scenario_id: string;
-  tariff_id: string;
   strategy: string;
   start?: string | null;
   days: number;
@@ -332,7 +331,6 @@ export interface SimulationRequest {
 
 export interface ComparisonRequest {
   scenario_id: string;
-  tariff_id: string;
   start?: string | null;
   days: number;
   seed: number;

@@ -12,7 +12,12 @@ from app.simulation.devices.charger import InterruptibleCharger
 from app.simulation.devices.envelope import BaseLoadDevice, BlindsDevice, LightingDevice
 from app.simulation.devices.generation import BatteryDevice, PVSystemDevice
 from app.simulation.devices.shiftable import ShiftableAppliance
-from app.simulation.devices.thermal import AirConditionerDevice, DHWTankDevice, HeatPumpDevice
+from app.simulation.devices.thermal import (
+    AirConditionerDevice,
+    DHWTankDevice,
+    DistrictHeatingDevice,
+    HeatPumpDevice,
+)
 from app.simulation.scenario import ScenarioConfig
 from app.simulation.world import WorldState
 
@@ -53,6 +58,9 @@ def build_devices(scenario: ScenarioConfig) -> list[Device]:
         devices.append(DHWTankDevice(config.dhw, config.heat_pump))
     if config.air_conditioner.enabled:
         devices.append(AirConditionerDevice(config.air_conditioner, scenario.building))
+    # Bilansuje zyski cieplne zebrane od wszystkich wczesniejszych urzadzen.
+    if config.district_heating.enabled:
+        devices.append(DistrictHeatingDevice(config.district_heating, scenario.building))
 
     if config.pv.enabled:
         devices.append(PVSystemDevice(config.pv))

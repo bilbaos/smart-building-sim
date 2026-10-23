@@ -42,7 +42,6 @@ scenariusz + taryfa + ziarno losowe
 | --- | --- |
 | `baseline` | Bez optymalizacji: kazde zadanie rusza natychmiast, nastawy stale. Punkt odniesienia. |
 | `optimized` | Planer regulowy: przesuniecie cykli AGD i ladowania w najtansze godziny, praca na bezwladnosci cieplnej budynku i zasobnika CWU, arbitraz magazynu energii. |
-| `optimized_milp` | Programowanie calkowitoliczbowe mieszane (PuLP + CBC): harmonogram AGD i ladowania wyznaczany wspolnie, z ograniczeniem mocy przylacza i zaleznosciami urzadzen. |
 
 Komfort jest **ograniczeniem, nie jednym ze skladnikow oceny**. Przebieg, w ktorym
 zadanie nie zostalo wykonane przed terminem, jest oznaczany jako nieporownywalny -
@@ -60,6 +59,18 @@ python -m venv .venv
 .venv/Scripts/activate        # Linux/macOS: source .venv/bin/activate
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload
+```
+
+### if python other than 3.12
+
+```bash
+
+deactivate
+rm -rf .venv
+pip install uv
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+uv pip install -r requirements-dev.txt
 ```
 
 API: <http://localhost:8000/api>, dokumentacja OpenAPI: <http://localhost:8000/docs>.
@@ -89,8 +100,7 @@ pracy dyplomowej:
 cd backend
 python scripts/run_comparison.py --days 7 --offline
 python scripts/run_comparison.py --scenario house_pv --start 2026-01-12 --days 14 --out exports/
-python scripts/run_comparison.py --seeds 0 1 2 3 4 --optimized optimized_milp
-```
+python scripts/run_comparison.py --seeds 0 1 2 3 4```
 
 Flaga `--offline` wymusza generator pogody syntetycznej, wiec przebieg nie wymaga sieci
 i jest w pelni powtarzalny.
@@ -105,8 +115,8 @@ Scenariusze (`backend/data/scenarios/`):
 | `apartment.yaml` | Mieszkanie 62 m2 z ogrzewaniem miejskim |
 | `house_pv.yaml` | Dom 140 m2 z instalacja PV i magazynem energii |
 
-Taryfy (`backend/data/tariffs/`): `tauron_g13s`, `tauron_g12`, `tauron_g11` - dwie
-ostatnie sluza jako punkt odniesienia dla oceny samego przejscia na taryfe wielostrefowa.
+Wszystkie scenariusze leza we Wroclawiu (51,108 N, 17,039 E, strefa Europe/Warsaw) i sa
+rozliczane w jednej taryfie: TAURON G13s "Tanie Godziny" (backend/data/tariffs/tauron_g13s.json).
 
 > **Uwaga dotyczaca cen.** Stawki dystrybucyjne pochodza z taryfy TAURON Dystrybucja,
 > natomiast stawki energii w `tauron_g13s.json` sa odwzorowaniem struktury cennika, a nie
@@ -117,7 +127,7 @@ ostatnie sluza jako punkt odniesienia dla oceny samego przejscia na taryfe wielo
 
 ```bash
 cd backend
-python -m pytest              # 170 testow
+python -m pytest              # 187 testow
 python -m ruff check .
 python -m mypy app scripts
 
@@ -144,7 +154,7 @@ npm run test:e2e              # scenariusze end-to-end (Playwright)
 backend/
   app/
     api/          endpointy REST i schematy odpowiedzi
-    control/      strategie sterowania (baseline, regulowa, MILP) i narzedzia planowania
+    control/      strategie sterowania (baseline, regulowa) i narzedzia planowania
     core/         konfiguracja czytana ze zmiennych srodowiskowych SBS_*
     metrics/      raport przebiegu, porownanie, metryki komfortu, eksport CSV
     services/     warstwa orkiestracji przebiegow wsadowych i na zywo

@@ -39,7 +39,7 @@ from app.simulation.runner import (
 )
 from app.simulation.scenario import ScenarioConfig, load_scenarios
 from app.storage.repository import SimulationRepository
-from app.tariff.registry import TariffRegistry, get_tariff_registry
+from app.tariff.registry import TARIFF_ID, TariffRegistry, get_tariff_registry
 
 TickListener = Callable[[str, TickSample], Awaitable[None] | None]
 
@@ -64,7 +64,6 @@ class SimulationRequest(BaseModel):
     """Parametry uruchomienia pojedynczego przebiegu."""
 
     scenario_id: str = "default"
-    tariff_id: str = "tauron_g13s"
     strategy: str = OPTIMIZED
     start: datetime | None = None
     days: float = Field(default=7.0, gt=0.0, le=366.0)
@@ -82,7 +81,6 @@ class ComparisonRequest(BaseModel):
     """Parametry pary przebiegow: bez optymalizacji i z optymalizacja."""
 
     scenario_id: str = "default"
-    tariff_id: str = "tauron_g13s"
     start: datetime | None = None
     days: float = Field(default=7.0, gt=0.0, le=366.0)
     seed: int = 0
@@ -173,17 +171,21 @@ class SimulationService:
         end: datetime,
         seed: int,
         allow_network: bool | None = None,
+        horizon_hours: int = 0,
     ) -> SharedInputs:
+        # Planer patrzy na ``horizon_hours`` do przodu takze w ostatnich godzinach
+        # przebiegu, wiec pogoda i prognoza musza siegac dalej niz koniec symulacji.
         weather = load_weather_series(
             latitude=scenario.location.latitude,
             longitude=scenario.location.longitude,
-            utc_offset_hours=scenario.location.utc_offset_hours,
+            timezone=scenario.location.timezone,
             start=start,
-            end=end,
+            end=end + timedelta(hours=horizon_hours),
             seed=seed,
             allow_network=(self.settings.allow_network if allow_network is None else allow_network),
             cache_dir=self.settings.cache_dir,
             timeout_s=self.settings.weather_request_timeout_s,
+            forecast_hours=horizon_hours,
         )
         return SharedInputs(
             weather=weather,
@@ -215,7 +217,7 @@ class SimulationService:
     ) -> SimulationConfig:
         return SimulationConfig(
             scenario_id=request.scenario_id,
-            tariff_id=request.tariff_id,
+            tariff_id=TARIFF_ID,
             strategy=strategy or request.strategy,
             start=start,
             days=request.days,
@@ -241,7 +243,12 @@ class SimulationService:
         config.mode = SimulationMode.BATCH
 
         shared = self.build_shared_inputs(
-            scenario, config.start, config.end, config.seed, request.allow_network
+            scenario,
+            config.start,
+            config.end,
+            config.seed,
+            request.allow_network,
+            horizon_hours=config.horizon_hours,
         )
         runner = self.build_runner(scenario=scenario, config=config, shared=shared)
         result = runner.run_batch()
@@ -256,7 +263,6 @@ class SimulationService:
 
         base_request = SimulationRequest(
             scenario_id=request.scenario_id,
-            tariff_id=request.tariff_id,
             start=start,
             days=request.days,
             seed=request.seed,
@@ -282,9 +288,10 @@ class SimulationService:
             baseline_config.end,
             request.seed,
             request.allow_network,
+            horizon_hours=request.horizon_hours,
         )
 
-        tariff = self.tariffs.get(request.tariff_id)
+        tariff = self.tariffs.default()
         baseline_result = self.build_runner(
             scenario=scenario, config=baseline_config, shared=shared
         ).run_batch()
@@ -327,7 +334,12 @@ class SimulationService:
         config.mode = SimulationMode.LIVE
 
         shared = self.build_shared_inputs(
-            scenario, config.start, config.end, config.seed, request.allow_network
+            scenario,
+            config.start,
+            config.end,
+            config.seed,
+            request.allow_network,
+            horizon_hours=config.horizon_hours,
         )
         run_id = uuid.uuid4().hex
         runner = self.build_runner(scenario=scenario, config=config, shared=shared, run_id=run_id)

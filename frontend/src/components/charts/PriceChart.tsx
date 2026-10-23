@@ -70,7 +70,7 @@ export function PriceChart({ points, currentHour, height = 220 }: PriceChartProp
               );
             }}
           />
-          <Bar dataKey="total" radius={[3, 3, 0, 0]}>
+          <Bar dataKey="total" radius={[3, 3, 0, 0]} isAnimationActive={false}>
             {data.map((item) => (
               <Cell key={item.hour} fill={zoneStyle(item.zone).color} />
             ))}
