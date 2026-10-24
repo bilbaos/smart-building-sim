@@ -105,8 +105,9 @@ wiec zamiana zrodla pogody nie zmienia fizyki. Generacja PV uwzglednia moc znami
 wspolczynnik wydajnosci, kat nachylenia i azymut.
 
 Magazyn energii krokuje **po** pozostalych urzadzeniach, bo jego decyzja zalezy od bilansu
-mocy calego budynku. Ma dwa tryby: maksymalizacje autokonsumpcji oraz arbitraz cenowy
-(ladowanie w oknach tanich, rozladowanie w drogich). Ladowanie z sieci w trybie arbitrazu
+mocy calego budynku. Ma dwa tryby: maksymalizacje autokonsumpcji oraz prace wg planu
+strategii (ladowanie z sieci i rozladowanie tylko w wyznaczonych oknach, opcjonalnie do
+zadanego stanu naladowania; nadwyzka z PV jest przyjmowana zawsze). Ladowanie z sieci
 korzysta tylko z mocy, ktora zostaje do mocy umownej po pozostalych odbiornikach - falownik
 hybrydowy mierzy pobor na przylaczu i nie przekracza go.
 
@@ -221,8 +222,31 @@ geograficzna Wroclawia.
 ## Taryfa
 
 Wszystkie scenariusze sa rozliczane w taryfie TAURON G13s "Tanie Godziny". Strefy
-(TAURON Dystrybucja): zima noc 21-7, szczyt 7-10 i 15-21, poza szczytem 10-15; latem
-szczyt 7-9 i 17-21, poza szczytem 9-17; w dni wolne obowiazuja nizsze stawki.
+(TAURON Dystrybucja): zima (1.10-31.03) noc 21-7, szczyt 7-10 i 15-21, poza szczytem 10-15;
+latem (1.04-30.09) szczyt 7-9 i 17-21, poza szczytem 9-17. Dni wolne maja te same godziny
+stref, ale inne stawki.
+
+Stawki brutto (zl/kWh) wg materialu TAURON "Tanie godziny - jak dziala taryfa G13s"
+(08/2026); dystrybucja to skladnik zmienny stawki sieciowej:
+
+| Zestaw | Strefa | Energia | Dystrybucja | Razem |
+| --- | --- | --- | --- | --- |
+| Zima, dzien roboczy | szczyt 7-10, 15-21 | 0,8723 | 0,4098 | 1,2821 |
+| | poza szczytem 10-15 | 0,6827 | 0,2459 | 0,9286 |
+| | noc 21-7 | 0,6089 | 0,1346 | 0,7435 |
+| Zima, dzien wolny | szczyt 7-10, 15-21 | 0,5258 | 0,2411 | 0,7669 |
+| | poza szczytem 10-15 | 0,4121 | 0,1476 | 0,5597 |
+| | noc 21-7 | 0,6089 | 0,1346 | 0,7435 |
+| Lato, dzien roboczy | szczyt 7-9, 17-21 | 0,8723 | 0,3496 | 1,2219 |
+| | poza szczytem 9-17 | 0,3383 | 0,1230 | 0,4613 |
+| | noc 21-7 | 0,6212 | 0,1346 | 0,7558 |
+| Lato, dzien wolny | szczyt 7-9, 17-21 | 0,3526 | 0,1446 | 0,4972 |
+| | poza szczytem 9-17 | 0,1390 | 0,0492 | 0,1882 |
+| | noc 21-7 | 0,6212 | 0,1346 | 0,7558 |
+
+Latem najtansze jest poludnie, a noc jest droga - odwrotnie niz w klasycznej taryfie
+nocnej. Oplata handlowa wynosi 29,50 zl/mies. Cena odsprzedazy energii (0,35 zl/kWh) nie
+wynika z cennika G13s - to stale przyblizenie rozliczenia net-billing.
 
 `TariffDefinition` opisuje cztery zestawy 24 stawek godzinowych (zima/lato x dzien
 roboczy/wolny), harmonogram stref dystrybucyjnych (`night`, `day_offpeak`, `day_peak`),
@@ -258,8 +282,39 @@ wykonanie juz sie zaczelo, nie sa cofane.
   droga, gdy przekracza 70. percentyl, a w ciagu 5 godzin bedzie o 10% nizsza (obnizenie
   nastawy). Przegrzewanie wymaga zapasu mocy pompy ciepla (80%) i jej pracy w ostatnich
   6 godzinach; latem analogicznie dziala wychladzanie klimatyzacja.
-- **Magazyn energii** - ladowanie z sieci ponizej 25. percentyla cen, oddawanie powyzej
-  75. percentyla, poza tym autokonsumpcja.
+- **Magazyn energii** - plan stanu naladowania na caly horyzont, liczony programowaniem
+  dynamicznym (`control/battery_plan.py`, opis nizej).
+
+### Plan magazynu energii
+
+Wczesniejsza wersja ladowala magazyn z sieci ponizej 25. percentyla cen i rozladowywala go
+tylko powyzej 75. percentyla. W domu z PV latem dawalo to wynik gorszy niz zwykla
+autokonsumpcja: magazyn trzymal energie "na szczyt" zamiast pokryc noc, dokupowal energie z
+sieci, a nastepnego dnia nie mial miejsca na nadwyzke PV, ktora trafiala do sieci po
+0,35 zl/kWh.
+
+Obecny plan minimalizuje koszt wymiany z siecia na horyzoncie prognozy:
+
+```
+min  suma_t c_t(n_t + b_t)
+c_t(g) = g * cena_zakupu_t    dla g >= 0
+c_t(g) = g * cena_oddania     dla g < 0
+```
+
+`n_t` to prognozowany bilans domu w godzinie `t`: tabela rezerwacji (odbiorniki
+nieprzesuwalne, zaplanowane cykle AGD i ladowanie) minus prognoza PV z tej samej prognozy
+pogody. `b_t` to moc magazynu po stronie instalacji; ograniczenia to pojemnosc i minimalny
+stan naladowania, moc ladowania i rozladowania, sprawnosc w obie strony, moc przylacza przy
+ladowaniu z sieci oraz brak oddawania energii z magazynu do sieci (falownik pokrywa tylko
+zuzycie domu). Stan naladowania jest dyskretyzowany na 20 przedzialow, a funkcja wartosci
+liczona wstecz od konca horyzontu; energia pozostala na koniec jest wyceniona po najnizszej
+cenie horyzontu, wiec plan nie kupuje energii na zapas poza prognoze. Przy rownym koszcie
+wygrywa zwykla autokonsumpcja.
+
+Wykonywana jest tylko decyzja biezacej godziny: ladowanie z sieci do zadanego stanu,
+pokrywanie zuzycia (ewentualnie tylko do zadanego stanu) albo wstrzymanie rozladowania.
+Nadwyzka z PV jest przyjmowana zawsze. Co godzine plan powstaje od nowa z aktualnym stanem
+naladowania, wiec bledy prognozy nie kumuluja sie.
 
 ## Metryki komfortu
 

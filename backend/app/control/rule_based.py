@@ -5,13 +5,14 @@ godzine symulacji, a decyzje raz podjete nie sa cofane (zasada zobowiazania).
 Dzieki temu koszt obliczeniowy pozostaje niski, a zachowanie systemu jest stabilne
 i latwe do przesledzenia w raporcie.
 
-Optymalizacja obejmuje cztery mechanizmy:
+Optymalizacja obejmuje piec mechanizmow:
 
 1. przesuniecie nieprzerywalnych cykli AGD w najtansze okno spelniajace termin,
 2. rozbicie ladowania na najtansze godziny doby (odbiorniki przerywalne),
 3. wykorzystanie bezwladnosci cieplnej budynku i zasobnika CWU jako magazynu
    energii przez zmiane nastawy w granicach pasma komfortu,
-4. sterowanie roletami pod bilans zyskow slonecznych.
+4. sterowanie roletami pod bilans zyskow slonecznych,
+5. plan magazynu energii z prognozy PV i obciazenia (programowanie dynamiczne).
 
 Wszystkie decyzje przechodza przez wspolna tabele rezerwacji mocy, ktora pilnuje
 limitu mocy przylacza.
@@ -21,9 +22,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from app.control.battery_plan import BatteryModel, plan_battery
 from app.control.blinds import DECISION_INTERVAL_MINUTES as BLINDS_DECISION_INTERVAL_MINUTES
 from app.control.blinds import blinds_commands
 from app.control.planning import (
+    MINUTES_IN_HOUR,
     ReservationTable,
     expand_hourly,
     find_cheapest_start,
@@ -31,6 +34,7 @@ from app.control.planning import (
     minute_prices,
     minute_profile,
     presence_penalty,
+    pv_forecast_kw,
     uncontrolled_load_forecast,
 )
 from app.control.strategy import ControlContext
@@ -66,8 +70,6 @@ class PriceAwareRuleStrategy:
         lookahead_hours: int = 5,
         absent_penalty_pln: float = 0.20,
         candidate_step_minutes: int = 5,
-        battery_charge_quantile: float = 0.25,
-        battery_discharge_quantile: float = 0.75,
         holiday_calendar: HolidayCalendar | None = None,
     ) -> None:
         self.cheap_quantile = cheap_quantile
@@ -75,8 +77,6 @@ class PriceAwareRuleStrategy:
         self.lookahead_hours = lookahead_hours
         self.absent_penalty_pln = absent_penalty_pln
         self.candidate_step_minutes = candidate_step_minutes
-        self.battery_charge_quantile = battery_charge_quantile
-        self.battery_discharge_quantile = battery_discharge_quantile
         self.calendar: HolidayCalendar = holiday_calendar or PolishHolidayCalendar()
 
         self._table = ReservationTable(limit_kw=float("inf"))
@@ -515,6 +515,11 @@ class PriceAwareRuleStrategy:
     # 5. Magazyn energii
     # ------------------------------------------------------------------
     def _battery_commands(self, ctx: ControlContext) -> list[Command]:
+        """Plan magazynu na horyzont prognozy (``control/battery_plan.py``).
+
+        Wykonywana jest tylko decyzja biezacej godziny - co godzine plan powstaje od
+        nowa z aktualnym stanem naladowania, prognoza i rezerwacjami odbiornikow.
+        """
         batteries = [
             device for device in ctx.world.all_devices() if isinstance(device, BatteryDevice)
         ]
@@ -522,24 +527,69 @@ class PriceAwareRuleStrategy:
             return []
 
         curve = ctx.prices
-        charge_threshold = curve.percentile(self.battery_charge_quantile)
-        discharge_threshold = curve.percentile(self.battery_discharge_quantile)
+        net_load_kwh = self._net_load_forecast(ctx)
+        export_price = ctx.tariff.feed_in_price() if ctx.world.scenario.grid.allow_export else 0.0
+        first_hour_end = curve.start + timedelta(hours=1)
+        first_hour_fraction = (first_hour_end - ctx.now).total_seconds() / 3600.0
 
-        charge_windows: list[tuple[datetime, datetime]] = []
-        discharge_windows: list[tuple[datetime, datetime]] = []
-        for point in curve.points:
-            window = (point.start, point.start + timedelta(hours=1))
-            if point.total <= charge_threshold:
-                charge_windows.append(window)
-            elif point.total >= discharge_threshold:
-                discharge_windows.append(window)
+        commands: list[Command] = []
+        for device in batteries:
+            plan = plan_battery(
+                battery=BatteryModel(
+                    capacity_kwh=device.config.capacity_kwh,
+                    min_soc_kwh=device.min_soc_kwh,
+                    max_charge_kw=device.config.max_charge_kw,
+                    max_discharge_kw=device.config.max_discharge_kw,
+                    efficiency_one_way=device.efficiency_one_way,
+                ),
+                soc_kwh=device.soc_kwh,
+                net_load_kwh=net_load_kwh,
+                import_prices=curve.totals(),
+                export_price=export_price,
+                grid_limit_kw=ctx.grid_limit_kw,
+                first_hour_fraction=first_hour_fraction,
+            )
 
-        payload = {
-            "mode": BatteryMode.PRICE_ARBITRAGE.value,
-            "charge_windows": merge_windows(charge_windows),
-            "discharge_windows": merge_windows(discharge_windows),
-        }
-        return [Command(device.id, Actions.SET_BATTERY_MODE, payload) for device in batteries]
+            charge_windows: list[tuple[datetime, datetime]] = []
+            discharge_windows: list[tuple[datetime, datetime]] = []
+            for point, decision in zip(curve.points, plan.hours, strict=False):
+                window = (point.start, point.start + timedelta(hours=1))
+                if decision.grid_charge:
+                    charge_windows.append(window)
+                elif decision.discharge or decision.natural:
+                    discharge_windows.append(window)
+
+            payload: dict[str, object] = {
+                "mode": BatteryMode.PRICE_ARBITRAGE.value,
+                "charge_windows": merge_windows(charge_windows),
+                "discharge_windows": merge_windows(discharge_windows),
+            }
+            current = plan.hours[0] if plan.hours else None
+            if current is not None and not current.natural:
+                payload["target_soc_kwh"] = current.soc_end_kwh
+                payload["target_until"] = first_hour_end
+            commands.append(Command(device.id, Actions.SET_BATTERY_MODE, payload))
+        return commands
+
+    def _net_load_forecast(self, ctx: ControlContext) -> list[float]:
+        """Prognozowany bilans domu w kolejnych godzinach horyzontu (kWh/h).
+
+        Pobor to tabela rezerwacji: prognoza odbiornikow nieprzesuwalnych oraz juz
+        zaplanowane cykle AGD i ladowanie. Od niego odejmowana jest prognoza PV.
+        """
+        curve = ctx.prices
+        reserved = self._table.snapshot(curve.start, len(curve) * MINUTES_IN_HOUR)
+        elapsed = int((ctx.now - curve.start).total_seconds() // 60)
+        generation = pv_forecast_kw(ctx.world.scenario.devices.pv, ctx.forecast)
+
+        values: list[float] = []
+        for hour in range(len(curve)):
+            first = max(hour * MINUTES_IN_HOUR, elapsed)
+            window = reserved[first : (hour + 1) * MINUTES_IN_HOUR]
+            load_kw = sum(window) / len(window) if window else 0.0
+            pv_kw = generation[hour] if hour < len(generation) else 0.0
+            values.append(load_kw - pv_kw)
+        return values
 
 
 def _apply_to_reserved(reserved: list[float], profile: list[float], offset: int) -> None:

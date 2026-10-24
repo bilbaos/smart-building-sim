@@ -47,7 +47,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | Nr | Wymaganie |
 | --- | --- |
 | WF-4.1 | System udostepnia strategie odniesienia bez optymalizacji (zadanie rusza natychmiast, nastawy stale). |
-| WF-4.2 | System udostepnia strategie regulowa: przesuwanie cykli AGD i ladowania, praca na bezwladnosci cieplnej, arbitraz magazynu energii. |
+| WF-4.2 | System udostepnia strategie regulowa: przesuwanie cykli AGD i ladowania, praca na bezwladnosci cieplnej, plan magazynu energii uwzgledniajacy prognoze PV i cene oddania. |
 | WF-4.3 | Strategia korzysta wylacznie z informacji dostepnych rzeczywistemu systemowi: prognozy na horyzont planowania i deklarowanego trybu zycia domownikow. |
 | WF-4.4 | Raz podjeta decyzja nie jest cofana (zasada zobowiazania), co pozwala przesledzic uzasadnienie kazdej akcji. |
 
@@ -58,7 +58,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WF-5.1 | Oba przebiegi otrzymuja identyczne dane wejsciowe: pogode, obecnosc i zgloszenia. |
 | WF-5.2 | Raport zawiera koszt w rozbiciu na skladniki, bilans energii, udzial stref tanich, moc szczytowa, slad weglowy i zuzycie w podziale na urzadzenia. |
 | WF-5.3 | Raport zawiera komplet metryk komfortu, w tym naruszenia ograniczen twardych. |
-| WF-5.4 | Porownanie liczy oszczednosc bezwzgledna i procentowa oraz ekstrapolacje miesieczna i roczna. |
+| WF-5.4 | Porownanie liczy oszczednosc bezwzgledna i procentowa (wzgledem kosztow zakupu energii i oplat stalych scenariusza bazowego, przed odjeciem przychodu z oddania) oraz ekstrapolacje miesieczna i roczna. |
 | WF-5.5 | Porownanie jest oznaczane jako nieporownywalne, gdy ktorykolwiek przebieg naruszyl ograniczenie twarde. |
 | WF-5.6 | Porownanie generuje uwagi tekstowe wyjasniajace zjawiska, ktore moglyby prowadzic do bledniej interpretacji liczby oszczednosci. |
 | WF-5.7 | Wyniki i szeregi czasowe mozna wyeksportowac do CSV. |
@@ -85,7 +85,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WN-5 | **Wydajnosc.** Tygodniowe porownanie przelicza sie w kilkanascie sekund. | Planowanie w schemacie rolling horizon z przeliczeniem co godzine. |
 | WN-6 | **Rozdzielenie odpowiedzialnosci.** Silnik nie wie o optymalizacji, strategia nie wie o rozliczeniu. | Kontrakt `ControlStrategy` jako jedyny punkt styku. |
 | WN-7 | **Jakosc kodu.** Kod przechodzi analize statyczna i kontrole typow. | `ruff check`, `ruff format`, `mypy` na kodzie backendu; ESLint i `tsc --noEmit` na frontendzie. |
-| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 187 testow backendu (jednostkowe, integracyjne, API i WebSocket), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
+| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 218 testow backendu (jednostkowe, integracyjne, API i WebSocket), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
 | WN-9 | **Praca offline.** System dziala bez dostepu do sieci. | Generator pogody syntetycznej, baza SQLite. |
 | WN-10 | **Rozwoj bez migracji bazy.** Zmiana struktury raportu nie wymaga migracji. | Raporty i szeregi czasowe przechowywane jako dokumenty JSON obok kolumn skalarnych do listowania. |
 

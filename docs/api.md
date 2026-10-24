@@ -108,7 +108,7 @@ Wartosci pola `action` w poleceniach recznych i w komendach wydawanych przez str
 | `set_charge_windows` | ladowarki | `{"windows": [[poczatek, koniec], ...]}` |
 | `set_setpoint` | pompa ciepla, zasobnik CWU, klimatyzacja | `{"setpoint_c": ...}` albo `{"cooling_setpoint_c": ...}` |
 | `set_position` | rolety | `{"position": 0.0-1.0}` |
-| `set_battery_mode` | magazyn energii | `{"mode": ..., "charge_windows": [...], "discharge_windows": [...]}` |
+| `set_battery_mode` | magazyn energii | `{"mode": ..., "charge_windows": [...], "discharge_windows": [...], "target_soc_kwh": 5.0, "target_until": "..."}` (cel opcjonalny) |
 
 ## Konfiguracja srodowiska
 

@@ -33,7 +33,7 @@ const BLIND_POSITIONS = [
 
 const BATTERY_MODES = [
   { label: 'Autokonsumpcja', value: 'self_consumption' },
-  { label: 'Arbitraz cenowy', value: 'price_arbitrage' },
+  { label: 'Plan wg cen i PV', value: 'price_arbitrage' },
   { label: 'Bezczynny', value: 'idle' },
 ];
 

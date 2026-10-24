@@ -106,13 +106,13 @@ devices:
 
   dhw:
     enabled: true
-    name: Podgrzewacz CWU 120 l
-    volume_l: 120.0
-    setpoint_c: 52.0
+    name: Podgrzewacz CWU 150 l
+    volume_l: 150.0
+    setpoint_c: 60.0
     min_comfort_temp_c: 42.0
-    max_temp_c: 62.0
-    boost_temp_c: 60.0
-    setback_temp_c: 46.0
+    max_temp_c: 70.0
+    boost_temp_c: 65.0
+    setback_temp_c: 55.0
     heater_kw: 2.0
     heated_by_heat_pump: false
 

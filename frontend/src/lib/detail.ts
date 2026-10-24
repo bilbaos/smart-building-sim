@@ -49,6 +49,7 @@ interface ChipSpec {
 /** Kolejnosc wpisow wyznacza kolejnosc pokazywania - najwazniejsze pola sa pierwsze. */
 const NUMERIC_CHIPS: Array<[string, ChipSpec]> = [
   ['soc_ratio', { label: 'Naladowanie', format: formatShare }],
+  ['target_soc_kwh', { label: 'Cel na godzine', format: (value) => formatKwh(value, 1) }],
   ['remaining_kwh', { label: 'Do naladowania', format: (value) => formatKwh(value, 2) }],
   ['remaining_minutes', { label: 'Pozostalo', format: formatDuration }],
   ['temperature_c', { label: 'Wyplyw', format: formatTemp }],
@@ -108,5 +109,5 @@ export function detailChips(snapshot: DeviceSnapshot, limit = MAX_CHIPS): Detail
 const BATTERY_MODE_LABELS: Record<string, string> = {
   idle: 'Bezczynny',
   self_consumption: 'Autokonsumpcja',
-  price_arbitrage: 'Arbitraz cenowy',
+  price_arbitrage: 'Plan wg cen i PV',
 };

@@ -287,6 +287,35 @@ class TestFairComparison:
         assert cheap_share(optimized_result) > cheap_share(baseline_result)
 
 
+class TestPvHouseOptimization:
+    """Dom z PV i magazynem: przy ujemnym rachunku latem latwo o pozorna oszczednosc."""
+
+    @pytest.mark.parametrize("start", [WINTER_START, SUMMER_START], ids=["zima", "lato"])
+    def test_optimization_is_not_more_expensive(
+        self,
+        service: SimulationService,
+        scenarios: dict[str, ScenarioConfig],
+        tariff_registry: TariffRegistry,
+        start: datetime,
+    ) -> None:
+        tariff = tariff_registry.get("tauron_g13s")
+        house = scenarios["house_pv"]
+        baseline = build_report(run(service, house, BASELINE, start=start), tariff)
+        optimized = build_report(run(service, house, OPTIMIZED, start=start), tariff)
+        comparison = build_comparison(baseline, optimized)
+
+        assert comparison.savings.cost_saving_pln > 0.0
+        assert comparison.savings.cost_saving_percent > 0.0
+        assert comparison.comparable
+
+        # Procent liczony od kosztow zakupu, a nie od rachunku netto bliskiego zera.
+        purchase_cost = baseline.cost.total_pln + baseline.cost.export_revenue_pln
+        assert comparison.savings.cost_saving_percent == pytest.approx(
+            comparison.savings.cost_saving_pln / purchase_cost * 100.0, abs=1e-3
+        )
+        assert comparison.savings.cost_saving_percent < 100.0
+
+
 class TestApartmentDistrictHeating:
     """W mieszkaniu z ogrzewaniem miejskim prad nie wplywa na temperature zima."""
 

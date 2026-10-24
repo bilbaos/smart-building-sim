@@ -9,14 +9,15 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 
 | Zakres | Plik | Liczba testow |
 | --- | --- | --- |
-| Taryfa G13s: strefy zimowe i letnie, sezony, typy dni, oplaty | `backend/tests/test_tariff.py` | 28 |
+| Taryfa G13s: stawki z cennika TAURON, strefy zimowe i letnie, sezony, typy dni, oplaty | `backend/tests/test_tariff.py` | 40 |
 | Modele fizyczne: zasobnik CWU, pompa ciepla, model RC | `backend/tests/test_thermal_models.py` | 19 |
-| Maszyny stanow urzadzen (w tym ogrzewanie miejskie) | `backend/tests/test_devices.py` | 62 |
+| Maszyny stanow urzadzen (w tym ogrzewanie miejskie) | `backend/tests/test_devices.py` | 65 |
 | Pogoda: czas lokalny i DST, gorowanie Slonca, klient Open-Meteo, prognozy planera, klimat generatora | `backend/tests/test_weather.py` | 19 |
-| Silnik, powtarzalnosc, uczciwosc porownania, mieszkanie zima, warstwa serwisu | `backend/tests/test_simulation.py` | 24 |
+| Silnik, powtarzalnosc, uczciwosc porownania, dom z PV zima i latem, mieszkanie zima, warstwa serwisu | `backend/tests/test_simulation.py` | 26 |
 | Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 33 |
 | Planer regulowy: terminy urzadzen zaleznych, okna ladowania | `backend/tests/test_rule_based.py` | 2 |
-| **Backend razem** | | **187** |
+| Plan magazynu energii: PV latem, arbitraz zima, straty, moc przylacza | `backend/tests/test_battery_plan.py` | 14 |
+| **Backend razem** | | **218** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
 | Sklep stanu przebiegu na zywo | `frontend/tests/store.test.ts` | 5 |
 | Kafelek urzadzenia | `frontend/tests/DeviceTile.test.tsx` | 6 |
@@ -45,7 +46,9 @@ offline** pogody. Zestaw nie wymaga sieci i nie modyfikuje danych roboczych.
 Taryfa jest zewnetrzna regula rozliczenia - blad w jej odwzorowaniu przenosi sie na kazdy
 wynik. Sprawdzane sa granice stref (godzina wejscia i wyjscia), przejscia sezonow, poprawna
 klasyfikacja dni roboczych i wolnych wraz ze swietami, spojnosc ceny calkowitej ze suma
-skladnikow oraz proporcjonalne naliczanie oplat stalych do dlugosci okresu.
+skladnikow oraz proporcjonalne naliczanie oplat stalych do dlugosci okresu. Stawki energii
+i dystrybucji sa porownywane z cennikiem TAURON (08/2026) dla kazdej strefy w czterech
+zestawach cenowych.
 
 ## Poziom 1a: pogoda
 
@@ -90,7 +93,13 @@ testu jednostkowego. Weryfikowane sa te wlasciwosci, na ktorych opiera sie optym
 | Klimatyzacja | granica sezonu chlodniczego, praca w sezonie, respektowanie pasma adaptacyjnego |
 | Ogrzewanie miejskie | utrzymanie nastawy bez poboru pradu, brak chlodzenia przy nadwyzce zyskow, granica sezonu grzewczego, ograniczenie mocy, wykluczenie pompy ciepla w tym samym budynku |
 | Zasobnik CWU | grzanie po przekroczeniu histerezy, praca z pompa ciepla i z grzalka, zliczanie minut poboru i minut bez cieplej wody |
-| Rolety, oswietlenie, obciazenie bytowe, PV, magazyn | modulacja zyskow slonecznych, reakcja na swiatlo dzienne, tryby magazynu |
+| Rolety, oswietlenie, obciazenie bytowe, PV, magazyn | modulacja zyskow slonecznych, reakcja na swiatlo dzienne, tryby magazynu, ladowanie z sieci do zadanego stanu, wstrzymanie rozladowania, przyjmowanie nadwyzki PV |
+
+**Plan magazynu** (`test_battery_plan.py`) jest sprawdzany na recznie zbudowanych dobach z
+cenami G13s. Latem z nadwyzka PV plan nie laduje magazynu z sieci i pokrywa noc, bo w
+poludnie i tak sie naladuje. Zima laduje w nocy pod szczyt poranny. Przy roznicy cen
+mniejszej niz straty przemiany nie robi arbitrazu. Wstrzymuje energie na drozsze godziny i
+nie przekracza mocy przylacza. W zadnym przypadku nie jest drozszy od zwyklej autokonsumpcji.
 
 ## Poziom 4: silnik i uczciwosc porownania
 
@@ -110,7 +119,9 @@ urzadzenia.
 obniza koszt i cene srednia oraz zwieksza udzial energii pobranej w strefach tanich; oba
 przebiegi zachowuja komfort; **oszczednosc nie pochodzi z niewykonanej pracy** - liczba
 cykli zakonczonych i trwajacych na koniec horyzontu jest nie mniejsza niz w scenariuszu
-bazowym, a energia niedostarczona do ladowania wynosi zero.
+bazowym, a energia niedostarczona do ladowania wynosi zero. Dla domu z PV i magazynem
+osobny test sprawdza zime i lato: przebieg z optymalizacja jest tanszy, a procent
+oszczednosci ma ten sam znak co kwota - takze wtedy, gdy rachunek bazowy jest ujemny.
 
 ## Poziom 5: API i telemetria
 
@@ -144,4 +155,3 @@ strony wynikow, a historia zawiera zapisane porownanie z mozliwoscia otwarcia.
 | Testy end-to-end na prawdziwym backendzie | Obecnie API jest stubowane; docelowo warto uruchomic backend w trybie offline jako `webServer` Playwrighta. |
 | Pomiar zuzycia pamieci przy przebiegach 30-dniowych | Nieautomatyzowany. |
 | Przepustowosc kanalu telemetrii przy wielu klientach | Nieautomatyzowana. |
-| Walidacja stawek taryfowych wzgledem cennika sprzedawcy | Wymaga podmiany danych i recznego porownania z dokumentem PDF. |

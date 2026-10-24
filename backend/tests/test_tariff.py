@@ -27,6 +27,36 @@ def test_registry_holds_only_g13s(tariff_registry: TariffRegistry) -> None:
     assert tariff_registry.default().id == TARIFF_ID
 
 
+WINTER_SATURDAY = date(2026, 1, 17)
+
+
+@pytest.mark.parametrize(
+    ("day", "hour", "energy", "distribution"),
+    [
+        (WINTER_WORKDAY, 8, 0.8723, 0.4098),
+        (WINTER_WORKDAY, 12, 0.6827, 0.2459),
+        (WINTER_WORKDAY, 23, 0.6089, 0.1346),
+        (WINTER_SATURDAY, 8, 0.5258, 0.2411),
+        (WINTER_SATURDAY, 12, 0.4121, 0.1476),
+        (WINTER_SATURDAY, 3, 0.6089, 0.1346),
+        (SUMMER_WORKDAY, 8, 0.8723, 0.3496),
+        (SUMMER_WORKDAY, 12, 0.3383, 0.1230),
+        (SUMMER_WORKDAY, 22, 0.6212, 0.1346),
+        (SUMMER_SATURDAY, 18, 0.3526, 0.1446),
+        (SUMMER_SATURDAY, 12, 0.1390, 0.0492),
+        (SUMMER_SATURDAY, 2, 0.6212, 0.1346),
+    ],
+)
+def test_rates_match_the_tauron_price_list(
+    tariff: TariffProvider, day: date, hour: int, energy: float, distribution: float
+) -> None:
+    """Stawki brutto z materialu TAURON 'Tanie godziny - jak dziala taryfa G13s' (08/2026)."""
+    point = tariff.price_at(datetime(day.year, day.month, day.day, hour))
+
+    assert point.energy == pytest.approx(energy)
+    assert point.distribution == pytest.approx(distribution)
+
+
 def test_season_boundaries(tariff: TariffProvider) -> None:
     """Sezon letni obejmuje kwiecien-wrzesien wlacznie, zgodnie z definicja taryfy."""
     assert tariff.classify(date(2026, 3, 31))[0] is Season.WINTER

@@ -914,6 +914,66 @@ class TestGenerationDevices:
         assert partial == pytest.approx(3.0)
         assert blocked == 0.0
 
+    def test_grid_charging_stops_at_planned_target(self) -> None:
+        config = BatteryConfig(enabled=True, capacity_kwh=10.0, initial_soc_ratio=0.5)
+        device = BatteryDevice(config)
+        window = (START, START + timedelta(hours=1))
+        device.apply(
+            Command(
+                device.id,
+                Actions.SET_BATTERY_MODE,
+                {
+                    "mode": BatteryMode.PRICE_ARBITRAGE.value,
+                    "charge_windows": [window],
+                    "target_soc_kwh": 5.0,
+                    "target_until": window[1],
+                },
+            )
+        )
+
+        power = device.step(context(START, net_load_kw=1.0))
+
+        assert power == pytest.approx(0.0)
+        assert device.soc_kwh == pytest.approx(5.0)
+
+    def test_discharge_stops_at_planned_floor(self) -> None:
+        config = BatteryConfig(enabled=True, capacity_kwh=10.0, initial_soc_ratio=0.5)
+        device = BatteryDevice(config)
+        window = (START, START + timedelta(hours=2))
+        device.apply(
+            Command(
+                device.id,
+                Actions.SET_BATTERY_MODE,
+                {
+                    "mode": BatteryMode.PRICE_ARBITRAGE.value,
+                    "discharge_windows": [window],
+                    "target_soc_kwh": 5.0,
+                    "target_until": START + timedelta(hours=1),
+                },
+            )
+        )
+
+        held = device.step(context(START, net_load_kw=2.0))
+        released = device.step(context(START + timedelta(hours=1), net_load_kw=2.0))
+
+        assert held == pytest.approx(0.0)
+        assert released == pytest.approx(-2.0)
+        assert device.soc_kwh < 5.0
+
+    def test_surplus_is_absorbed_even_when_holding(self) -> None:
+        device = BatteryDevice(BatteryConfig(enabled=True, initial_soc_ratio=0.5))
+        device.apply(
+            Command(
+                device.id,
+                Actions.SET_BATTERY_MODE,
+                {"mode": BatteryMode.PRICE_ARBITRAGE.value, "discharge_windows": []},
+            )
+        )
+
+        power = device.step(context(START, net_load_kw=-2.0))
+
+        assert power == pytest.approx(2.0)
+
     def test_discharge_respects_minimum_state_of_charge(self) -> None:
         config = BatteryConfig(enabled=True, capacity_kwh=10.0, initial_soc_ratio=0.1)
         device = BatteryDevice(config)

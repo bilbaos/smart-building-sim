@@ -1,7 +1,7 @@
 {
   "id": "tauron_g13s",
   "name": "TAURON Tanie Godziny (G13s)",
-  "description": "Oferta wielostrefowa z 24 stawkami godzinowymi w czterech zestawach cenowych (zima/lato x dzien roboczy/wolny). Stawki dystrybucyjne pochodza z Taryfy TAURON Dystrybucja dla grupy G13s. Stawki energii sa przyblizeniem struktury cennika sprzedawcy - przed uzyciem w pracy dyplomowej nalezy podmienic je na wartosci z aktualnego cennika PDF (sekcja Dokumenty na stronie oferty).",
+  "description": "Oferta trzystrefowa z czterema zestawami cen (zima/lato x dzien roboczy/wolny). Ceny sprzedazy energii i skladnik zmienny stawki sieciowej (brutto) wg materialu TAURON 'Tanie godziny - jak dziala taryfa G13s' (08/2026). Zima (1.10-31.03): 7-10 i 15-21 szczyt, 10-15 pozaszczytowa, 21-7 noc. Lato (1.04-30.09): 7-9 i 17-21 szczyt, 9-17 pozaszczytowa, 21-7 noc.",
   "currency": "PLN",
   "prices_include_vat": true,
   "co2_intensity_kg_per_kwh": 0.65,
@@ -12,32 +12,32 @@
   },
   "energy_prices": {
     "winter_workday": [
-      0.52, 0.48, 0.46, 0.45, 0.47, 0.54, 0.68,
-      0.88, 0.96, 0.92,
-      0.72, 0.66, 0.62, 0.60, 0.62,
-      0.78, 0.92, 1.08, 1.18, 1.12, 0.98,
-      0.78, 0.64, 0.56
+      0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089,
+      0.8723, 0.8723, 0.8723,
+      0.6827, 0.6827, 0.6827, 0.6827, 0.6827,
+      0.8723, 0.8723, 0.8723, 0.8723, 0.8723, 0.8723,
+      0.6089, 0.6089, 0.6089
     ],
     "winter_holiday": [
-      0.46, 0.43, 0.41, 0.40, 0.42, 0.46, 0.54,
-      0.66, 0.74, 0.72,
-      0.58, 0.52, 0.48, 0.46, 0.48,
-      0.62, 0.76, 0.92, 1.02, 0.96, 0.84,
-      0.66, 0.56, 0.50
+      0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089,
+      0.5258, 0.5258, 0.5258,
+      0.4121, 0.4121, 0.4121, 0.4121, 0.4121,
+      0.5258, 0.5258, 0.5258, 0.5258, 0.5258, 0.5258,
+      0.6089, 0.6089, 0.6089
     ],
     "summer_workday": [
-      0.42, 0.40, 0.38, 0.38, 0.40, 0.46, 0.58,
-      0.72, 0.68,
-      0.45, 0.32, 0.26, 0.23, 0.21, 0.22, 0.28, 0.39,
-      0.62, 0.85, 0.98, 0.88,
-      0.66, 0.52, 0.45
+      0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212,
+      0.8723, 0.8723,
+      0.3383, 0.3383, 0.3383, 0.3383, 0.3383, 0.3383, 0.3383, 0.3383,
+      0.8723, 0.8723, 0.8723, 0.8723,
+      0.6212, 0.6212, 0.6212
     ],
     "summer_holiday": [
-      0.36, 0.34, 0.32, 0.32, 0.34, 0.38, 0.44,
-      0.52, 0.46,
-      0.32, 0.24, 0.20, 0.18, 0.17, 0.18, 0.22, 0.30,
-      0.48, 0.68, 0.78, 0.70,
-      0.54, 0.44, 0.38
+      0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212,
+      0.3526, 0.3526,
+      0.1390, 0.1390, 0.1390, 0.1390, 0.1390, 0.1390, 0.1390, 0.1390,
+      0.3526, 0.3526, 0.3526, 0.3526,
+      0.6212, 0.6212, 0.6212
     ]
   },
   "distribution": {

@@ -11,8 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from app.simulation.environment.solar import surface_irradiance
 from app.simulation.environment.weather import WeatherSample
-from app.simulation.scenario import HouseholdConfig, PhaseConfig, ScenarioConfig
+from app.simulation.scenario import HouseholdConfig, PhaseConfig, PVConfig, ScenarioConfig
 from app.simulation.thermal.heat_pump import HeatPumpPerformance
 from app.tariff.calendar import HolidayCalendar, day_type_for
 from app.tariff.models import DayType, PriceCurve
@@ -26,6 +27,8 @@ DHW_TEMPERATURE_RISE_K = 35.0
 COOKING_DUTY_RATIO = 0.12
 #: Elewacja slonca, ponizej ktorej planer zaklada zapotrzebowanie na swiatlo.
 DARK_SUN_ELEVATION_DEG = 3.0
+#: Natezenie promieniowania w warunkach STC, wzgledem ktorego podawana jest moc PV.
+STANDARD_IRRADIANCE_W_M2 = 1000.0
 
 
 def minute_profile(phases: list[PhaseConfig]) -> list[float]:
@@ -118,6 +121,33 @@ def uncontrolled_load_forecast(
 
         values.append(estimate)
     return values
+
+
+def pv_forecast_kw(config: PVConfig, forecast: list[WeatherSample]) -> list[float]:
+    """Srednia moc instalacji PV w kolejnych godzinach prognozy.
+
+    Probki prognozy przypadaja na pelne godziny, a produkcja zmienia sie w ciagu
+    godziny niemal liniowo, wiec srednia godzinowa to srednia z poczatku i konca
+    godziny.
+    """
+    if not config.enabled or not forecast:
+        return [0.0] * len(forecast)
+
+    instant: list[float] = []
+    for sample in forecast:
+        poa_w_m2 = surface_irradiance(
+            sample.components,
+            sample.position,
+            tilt_deg=config.tilt_deg,
+            surface_azimuth_deg=config.azimuth_deg,
+        )
+        instant.append(
+            max(
+                0.0, config.peak_kw * poa_w_m2 / STANDARD_IRRADIANCE_W_M2 * config.performance_ratio
+            )
+        )
+    following = [*instant[1:], instant[-1]]
+    return [(start + end) / 2.0 for start, end in zip(instant, following, strict=True)]
 
 
 def expand_hourly(values: list[float]) -> list[float]:

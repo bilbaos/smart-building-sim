@@ -8,7 +8,15 @@
  */
 
 import type { ComparisonReport } from '@/api/types';
-import { formatKw, formatKwh, formatNumber, formatPln, formatPrice, formatShare } from '@/lib/format';
+import {
+  formatKw,
+  formatKwh,
+  formatNumber,
+  formatPln,
+  formatPrice,
+  formatShare,
+  signed,
+} from '@/lib/format';
 
 import { Badge, Card, MetricCard } from './ui';
 
@@ -22,7 +30,7 @@ export function SavingsPanel({ comparison }: { comparison: ComparisonReport }) {
         <MetricCard
           label={`Oszczednosc w ${formatNumber(comparison.days, 0)} dni`}
           value={formatPln(savings.cost_saving_pln)}
-          hint={`${formatNumber(savings.cost_saving_percent, 1)}% rachunku`}
+          hint={`${formatNumber(savings.cost_saving_percent, 1)}% kosztow zakupu`}
           accent={gain ? 'positive' : 'negative'}
         />
         <MetricCard
@@ -39,8 +47,10 @@ export function SavingsPanel({ comparison }: { comparison: ComparisonReport }) {
         />
         <MetricCard
           label="Udzial tanich stref"
-          value={`+${formatShare(savings.low_price_zone_share_delta)}`}
-          hint={`emisja CO2 -${formatNumber(savings.co2_saving_kg, 1)} kg`}
+          value={`${savings.low_price_zone_share_delta > 0 ? '+' : ''}${formatShare(
+            savings.low_price_zone_share_delta,
+          )}`}
+          hint={`emisja CO2 ${signed(-savings.co2_saving_kg, 1)} kg`}
           accent={savings.low_price_zone_share_delta > 0 ? 'positive' : 'default'}
         />
       </div>

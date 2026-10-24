@@ -41,7 +41,7 @@ scenariusz + taryfa + ziarno losowe
 | Identyfikator | Opis |
 | --- | --- |
 | `baseline` | Bez optymalizacji: kazde zadanie rusza natychmiast, nastawy stale. Punkt odniesienia. |
-| `optimized` | Planer regulowy: przesuniecie cykli AGD i ladowania w najtansze godziny, praca na bezwladnosci cieplnej budynku i zasobnika CWU, arbitraz magazynu energii. |
+| `optimized` | Planer regulowy: przesuniecie cykli AGD i ladowania w najtansze godziny, praca na bezwladnosci cieplnej budynku i zasobnika CWU, plan magazynu energii z prognozy PV i obciazenia (programowanie dynamiczne). |
 
 Komfort jest **ograniczeniem, nie jednym ze skladnikow oceny**. Przebieg, w ktorym
 zadanie nie zostalo wykonane przed terminem, jest oznaczany jako nieporownywalny -
@@ -131,16 +131,15 @@ Scenariusze (`backend/data/scenarios/`):
 Wszystkie scenariusze leza we Wroclawiu (51,108 N, 17,039 E, strefa `Europe/Warsaw`) i sa
 rozliczane w jednej taryfie: TAURON G13s "Tanie Godziny" (`backend/data/tariffs/tauron_g13s.json`).
 
-> **Uwaga dotyczaca cen.** Stawki dystrybucyjne pochodza z taryfy TAURON Dystrybucja,
-> natomiast stawki energii w `tauron_g13s.json` sa odwzorowaniem struktury cennika, a nie
-> przepisanym cennikiem. Przed uzyciem wynikow w pracy dyplomowej nalezy podmienic je na
-> wartosci z aktualnego dokumentu sprzedawcy.
+Ceny energii i stawki dystrybucyjne (brutto) pochodza z materialu TAURON "Tanie godziny -
+jak dziala taryfa G13s" (08/2026); zestawienie w [docs/modele.md](docs/modele.md#taryfa).
+Cena odsprzedazy energii z PV (0,35 zl/kWh) jest stalym przyblizeniem net-billingu.
 
 ## Testy i kontrola jakosci
 
 ```bash
 cd backend
-python -m pytest              # 187 testow
+python -m pytest              # 218 testow
 python -m ruff check .
 python -m mypy app scripts
 

@@ -192,14 +192,17 @@ devices:
     enabled: true
     name: Zasobnik CWU Galmet SGW(S) Maxi 250
     volume_l: 243.0
-    setpoint_c: 50.0
+    # Przy 50 C wieczorny szczyt rozbioru 160 l/d obnizal wyplyw ponizej 42 C
+    # w 2-3,5 % czasu poboru - stad nastawa 55 C.
+    initial_temp_c: 55.0
+    setpoint_c: 55.0
     min_comfort_temp_c: 42.0
-    max_temp_c: 60.0
-    boost_temp_c: 58.0
-    setback_temp_c: 45.0
+    max_temp_c: 62.0
+    boost_temp_c: 60.0
+    setback_temp_c: 50.0
     heater_kw: 3.0
     heated_by_heat_pump: true
-    heat_pump_supply_temp_c: 55.0
+    heat_pump_supply_temp_c: 60.0
     standing_loss_w_per_k: 1.02
 
   # Daikin Perfera FTXM35R2V1B / RXM35R5V1B9, klasa A+++ - EPREL 1179263:

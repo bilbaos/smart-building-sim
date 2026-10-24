@@ -67,12 +67,18 @@ def build_comparison(
     price_reduction = (
         baseline.weighted_average_price_pln_per_kwh - optimized.weighted_average_price_pln_per_kwh
     )
-    energy_delta = optimized.energy.import_kwh - baseline.energy.import_kwh
+    # Zuzycie budynku, a nie pobor z sieci - przy PV i magazynie pobor zmienia sie
+    # takze wtedy, gdy dom zuzywa tyle samo energii.
+    energy_delta = optimized.energy.consumption_kwh - baseline.energy.consumption_kwh
     days = max(optimized.days, 1e-9)
+    # Przy PV rachunek netto bywa bliski zera lub ujemny i procent od niego traci sens,
+    # dlatego odniesieniem sa koszty zakupu energii i oplaty stale przed odjeciem
+    # przychodu z oddania. Bez PV obie wartosci sa rowne.
+    purchase_cost = baseline.cost.total_pln + baseline.cost.export_revenue_pln
 
     savings = ComparisonSavings(
         cost_saving_pln=round(cost_saving, 4),
-        cost_saving_percent=_percent(cost_saving, baseline.cost.total_pln),
+        cost_saving_percent=_percent(cost_saving, purchase_cost),
         variable_saving_pln=round(variable_saving, 4),
         variable_saving_percent=_percent(variable_saving, baseline.cost.variable_pln),
         price_reduction_pln_per_kwh=round(price_reduction, 6),
@@ -80,7 +86,7 @@ def build_comparison(
             price_reduction, baseline.weighted_average_price_pln_per_kwh
         ),
         energy_delta_kwh=round(energy_delta, 4),
-        energy_delta_percent=_percent(energy_delta, baseline.energy.import_kwh),
+        energy_delta_percent=_percent(energy_delta, baseline.energy.consumption_kwh),
         peak_delta_kw=round(optimized.peak_grid_import_kw - baseline.peak_grid_import_kw, 4),
         co2_saving_kg=round(baseline.co2_kg - optimized.co2_kg, 4),
         low_price_zone_share_delta=round(
@@ -194,6 +200,11 @@ def _build_notes(
 
 
 def _percent(delta: float, reference: float) -> float:
+    """Zmiana w procentach wartosci odniesienia.
+
+    Dzielenie przez wartosc bezwzgledna zachowuje znak przy ujemnym odniesieniu:
+    strata pozostaje ujemna.
+    """
     if abs(reference) < 1e-12:
         return 0.0
-    return round(delta / reference * 100.0, 3)
+    return round(delta / abs(reference) * 100.0, 3)
