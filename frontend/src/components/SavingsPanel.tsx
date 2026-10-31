@@ -15,6 +15,7 @@ import {
   formatPln,
   formatPrice,
   formatShare,
+  formatTemp,
   signed,
 } from '@/lib/format';
 
@@ -83,6 +84,16 @@ export function SavingsPanel({ comparison }: { comparison: ComparisonReport }) {
             label="Ziarno i okno"
             value={`seed ${comparison.seed}, ${formatNumber(comparison.days, 0)} dni`}
           />
+          {comparison.baseline.comfort_min_c != null &&
+            comparison.baseline.comfort_max_c != null && (
+              <Row
+                label="Pasmo komfortu"
+                value={`${formatNumber(comparison.baseline.comfort_min_c, 1)} - ${formatTemp(
+                  comparison.baseline.comfort_max_c,
+                  1,
+                )}`}
+              />
+            )}
         </dl>
 
         {comparison.notes.length > 0 && (

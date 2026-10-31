@@ -17,6 +17,14 @@ import type { SimulationMode } from '@/api/types';
 import { PriceChart } from '@/components/charts/PriceChart';
 import { Badge, Card, ErrorBanner, Loader, MetricCard } from '@/components/ui';
 import { useAction, useResource } from '@/hooks/useAsync';
+import {
+  bandInput,
+  COMFORT_LIMIT_MAX_C,
+  COMFORT_LIMIT_MIN_C,
+  type ComfortBandInput,
+  type ComfortBandResult,
+  resolveComfortBand,
+} from '@/lib/comfortBand';
 import { formatKw, formatNumber, formatPln, formatPrice, formatTemp } from '@/lib/format';
 import { useSimulationStore } from '@/store/useSimulationStore';
 
@@ -66,6 +74,16 @@ export function Config() {
     [scenarios, scenarioId],
   );
 
+  const [comfortInput, setComfortInput] = useState<ComfortBandInput>({ min: '', max: '' });
+  useEffect(() => {
+    if (scenario) {
+      setComfortInput(bandInput(scenario.comfort_min_c, scenario.comfort_max_c));
+    }
+  }, [scenario]);
+  const comfort: ComfortBandResult = scenario
+    ? resolveComfortBand(comfortInput, scenario)
+    : { override: {}, error: null };
+
   const curve = useResource(
     () => (tariffId ? api.tariffCurve(tariffId, startDay || undefined) : Promise.resolve(null)),
     [tariffId, startDay],
@@ -80,6 +98,7 @@ export function Config() {
       seed,
       mode,
       speed_minutes_per_second: speed,
+      ...comfort.override,
     }),
   );
 
@@ -89,10 +108,11 @@ export function Config() {
       start: startDay ? `${startDay}T00:00:00` : null,
       days,
       seed,
+      ...comfort.override,
     }),
   );
 
-  const ready = Boolean(scenarioId && strategy);
+  const ready = Boolean(scenarioId && strategy) && comfort.error === null;
   const busy = simulation.pending || comparison.pending;
 
   const runSimulation = async () => {
@@ -309,13 +329,13 @@ export function Config() {
                 value={formatKw(scenario.grid_limit_kw, 1)}
                 hint={`${scenario.device_count} urzadzen`}
               />
-              <MetricCard
-                label="Pasmo komfortu"
-                value={`${formatTemp(scenario.comfort_min_c, 0)} - ${formatTemp(
-                  scenario.comfort_max_c,
-                  0,
-                )}`}
-                hint={scenario.location}
+              <ComfortBandCard
+                value={comfortInput}
+                onChange={setComfortInput}
+                buildingMinC={scenario.comfort_min_c}
+                buildingMaxC={scenario.comfort_max_c}
+                customized={comfort.error !== null || Object.keys(comfort.override).length > 0}
+                error={comfort.error}
               />
               <MetricCard
                 label="Wyposazenie"
@@ -360,6 +380,65 @@ export function Config() {
           </Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface ComfortBandCardProps {
+  value: ComfortBandInput;
+  onChange: (value: ComfortBandInput) => void;
+  buildingMinC: number;
+  buildingMaxC: number;
+  customized: boolean;
+  error: string | null;
+}
+
+/** Pasmo temperatury wewnetrznej, w ktorym ma sie miescic przebieg. */
+function ComfortBandCard({
+  value,
+  onChange,
+  buildingMinC,
+  buildingMaxC,
+  customized,
+  error,
+}: ComfortBandCardProps) {
+  const inputClass = 'field-input px-2 text-center font-mono';
+  return (
+    <div className="card">
+      <p className="card-title">Pasmo komfortu [°C]</p>
+      <div className="mt-2 flex items-center gap-1.5">
+        <input
+          className={inputClass}
+          inputMode="decimal"
+          aria-label="Dolna granica pasma komfortu"
+          value={value.min}
+          onChange={(event) => onChange({ ...value, min: event.target.value })}
+        />
+        <span className="text-slate-500">-</span>
+        <input
+          className={inputClass}
+          inputMode="decimal"
+          aria-label="Gorna granica pasma komfortu"
+          value={value.max}
+          onChange={(event) => onChange({ ...value, max: event.target.value })}
+        />
+      </div>
+      {error && <p className="mt-1 text-xs text-rose-300">{error}</p>}
+      <p className="mt-1 text-xs text-slate-500">
+        budynek: {formatNumber(buildingMinC, 1)} - {formatTemp(buildingMaxC, 1)}
+        {customized && (
+          <button
+            type="button"
+            className="ml-1 text-sky-300 hover:underline"
+            onClick={() => onChange(bandInput(buildingMinC, buildingMaxC))}
+          >
+            przywroc
+          </button>
+        )}
+      </p>
+      <p className="mt-1 text-xs text-slate-600">
+        zakres {COMFORT_LIMIT_MIN_C}-{COMFORT_LIMIT_MAX_C} °C; nastawy przesuwaja sie do pasma
+      </p>
     </div>
   );
 }

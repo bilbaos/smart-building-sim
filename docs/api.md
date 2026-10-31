@@ -65,9 +65,12 @@ Uruchamia pojedynczy przebieg. Zadanie (`SimulationRequest`):
 | `timeseries_resolution_minutes` | `15` | co ile minut zapisywana jest probka |
 | `label` | `""` | opis widoczny w historii |
 | `allow_network` | `null` | `false` wymusza generator pogody syntetycznej |
+| `comfort_min_c`, `comfort_max_c` | `null` | pasmo komfortu przebiegu w C zamiast pasma budynku; obie granice razem, zakres 16-28 C, szerokosc co najmniej 2 K (inaczej `422`) |
 
 Odpowiedz `201` (`SimulationResponse`) zawiera `run_id`, tryb i status. W trybie wsadowym
 dolaczony jest pelny `report`; w trybie na zywo - `websocket_url` kanalu telemetrii.
+Raport (`RunReport`) i stan przebiegu na zywo podaja pasmo komfortu, w ktorym liczono
+przebieg (`comfort_min_c`, `comfort_max_c`).
 
 ### Pozostale endpointy przebiegow
 
@@ -88,7 +91,7 @@ dolaczony jest pelny `report`; w trybie na zywo - `websocket_url` kanalu telemet
 
 | Metoda i sciezka | Opis |
 | --- | --- |
-| `POST /api/comparisons` | Przelicza pare przebiegow na wspolnych danych wejsciowych i zwraca `ComparisonReport`. Pola zadania jak w `SimulationRequest`, z `baseline_strategy` i `optimized_strategy` w miejsce `strategy`. |
+| `POST /api/comparisons` | Przelicza pare przebiegow na wspolnych danych wejsciowych i zwraca `ComparisonReport`. Pola zadania jak w `SimulationRequest` (w tym pasmo komfortu, wspolne dla obu przebiegow), z `baseline_strategy` i `optimized_strategy` w miejsce `strategy`. |
 | `GET /api/comparisons?limit=` | Lista zapisanych porownan (`ComparisonSummary`) z oszczednoscia i flaga `comparable`; `limit` od 1 do 500 (domyslnie 50). |
 | `GET /api/comparisons/{comparison_id}` | Pelne porownanie: oba raporty, oszczednosci, uwagi interpretacyjne. |
 | `GET /api/comparisons/{comparison_id}/export` | Zestawienie wskaznikow w formacie CSV. |

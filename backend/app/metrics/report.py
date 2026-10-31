@@ -117,6 +117,9 @@ class RunReport(BaseModel):
     #: ``open-meteo`` - planer korzystal z prognoz archiwalnych, ``perfect`` - z pogody
     #: rzeczywistej (brak sieci albo prognoz dla tego okresu).
     forecast_source: str = "perfect"
+    #: Pasmo komfortu przebiegu; brak w raportach zapisanych przed wprowadzeniem pola.
+    comfort_min_c: float | None = None
+    comfort_max_c: float | None = None
 
     energy: EnergySummary
     cost: CostBreakdown
@@ -172,6 +175,8 @@ def build_report(
         seed=config.seed,
         weather_source=result.weather_source,
         forecast_source=result.forecast_source,
+        comfort_min_c=config.comfort_min_c,
+        comfort_max_c=config.comfort_max_c,
         energy=EnergySummary(
             import_kwh=round(totals.import_kwh, 4),
             export_kwh=round(totals.export_kwh, 4),

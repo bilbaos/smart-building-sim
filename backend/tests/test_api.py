@@ -174,6 +174,25 @@ class TestSimulations:
 
         assert response.status_code == 404
 
+    def test_report_records_the_chosen_comfort_band(self, client: TestClient) -> None:
+        response = client.post(
+            f"{API}/simulations",
+            json=batch_payload(seed=16, comfort_min_c=21.0, comfort_max_c=25.5),
+        )
+
+        assert response.status_code == 201
+        report = response.json()["report"]
+        assert (report["comfort_min_c"], report["comfort_max_c"]) == (21.0, 25.5)
+
+    def test_too_narrow_comfort_band_is_rejected(self, client: TestClient) -> None:
+        response = client.post(
+            f"{API}/simulations",
+            json=batch_payload(comfort_min_c=22.0, comfort_max_c=23.0),
+        )
+
+        assert response.status_code == 422
+        assert "co najmniej" in str(response.json()["detail"])
+
 
 class TestComparisons:
     @pytest.fixture(scope="class")

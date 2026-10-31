@@ -63,6 +63,8 @@ class LiveRunView(BaseModel):
     tariff_id: str
     strategy: str
     speed_minutes_per_second: float
+    comfort_min_c: float | None = None
+    comfort_max_c: float | None = None
     error: str | None = None
     last_sample: TickSample | None = None
     report: RunReport | None = None

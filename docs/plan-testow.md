@@ -13,15 +13,16 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 | Modele fizyczne: zasobnik CWU, pompa ciepla, model RC | `backend/tests/test_thermal_models.py` | 19 |
 | Maszyny stanow urzadzen (w tym ogrzewanie miejskie) | `backend/tests/test_devices.py` | 65 |
 | Pogoda: czas lokalny i DST, gorowanie Slonca, klient Open-Meteo, prognozy planera, klimat generatora | `backend/tests/test_weather.py` | 19 |
-| Silnik, powtarzalnosc, uczciwosc porownania, dom z PV zima i latem, mieszkanie zima, warstwa serwisu | `backend/tests/test_simulation.py` | 26 |
-| Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 33 |
+| Silnik, powtarzalnosc, uczciwosc porownania, dom z PV zima i latem, mieszkanie zima, warstwa serwisu, pasmo komfortu wybrane przed przebiegiem | `backend/tests/test_simulation.py` | 38 |
+| Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 35 |
 | Planer regulowy: terminy urzadzen zaleznych, okna ladowania | `backend/tests/test_rule_based.py` | 2 |
 | Plan magazynu energii: PV latem, arbitraz zima, straty, moc przylacza | `backend/tests/test_battery_plan.py` | 14 |
 | Katalog i kreator: przeliczenia danych certyfikatow, opis kategorii, skladanie budynku, endpointy katalogu i budynkow | `backend/tests/test_catalog.py` | 47 |
-| **Backend razem** | | **265** |
+| **Backend razem** | | **279** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
 | Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania | `frontend/tests/catalogForm.test.ts` | 9 |
 | Kreator budynku: urzadzenia wymagane i niedozwolone, zmiana typu, walidacja krokow | `frontend/tests/buildingWizard.test.ts` | 16 |
+| Pasmo komfortu w konfiguratorze: walidacja granic, pola zadania | `frontend/tests/comfortBand.test.ts` | 6 |
 | Sklep stanu przebiegu na zywo | `frontend/tests/store.test.ts` | 5 |
 | Kafelek urzadzenia | `frontend/tests/DeviceTile.test.tsx` | 6 |
 | Sciezka uzytkownika end-to-end | `frontend/e2e/comparison.spec.ts` | 3 |
@@ -125,6 +126,13 @@ cykli zakonczonych i trwajacych na koniec horyzontu jest nie mniejsza niz w scen
 bazowym, a energia niedostarczona do ladowania wynosi zero. Dla domu z PV i magazynem
 osobny test sprawdza zime i lato: przebieg z optymalizacja jest tanszy, a procent
 oszczednosci ma ten sam znak co kwota - takze wtedy, gdy rachunek bazowy jest ujemny.
+
+**Pasmo komfortu wybrane przed przebiegiem.** Pasmo budynku nie zmienia budynku; dla
+kazdego budynku i kilku pasm (waskie, szerokie, cieple, chlodne) nastawy grzania,
+chlodzenia i temperatura poczatkowa trafiaja do nowego pasma z zachowaniem kolejnosci;
+cieplejsze pasmo daje wyzsza srednia temperature wewnetrzna; porownanie stosuje pasmo w
+obu przebiegach i zapisuje je w raportach; pasmo z jedna granica, za waskie albo spoza
+zakresu 16-28 C jest odrzucane.
 
 ## Poziom 5: API i telemetria
 

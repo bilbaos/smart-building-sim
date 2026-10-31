@@ -324,6 +324,9 @@ export interface RunReport {
   weather_source: string;
   /** `open-meteo` - planer uzywal prognoz archiwalnych, `perfect` - pogody rzeczywistej. */
   forecast_source: string;
+  /** Pasmo komfortu przebiegu; `null` w raportach zapisanych przed wprowadzeniem pola. */
+  comfort_min_c?: number | null;
+  comfort_max_c?: number | null;
   energy: EnergySummary;
   cost: CostBreakdown;
   weighted_average_price_pln_per_kwh: number;
@@ -429,12 +432,20 @@ export interface LiveRunView {
   tariff_id: string;
   strategy: string;
   speed_minutes_per_second: number;
+  comfort_min_c?: number | null;
+  comfort_max_c?: number | null;
   error: string | null;
   last_sample: TickSample | null;
   report: RunReport | null;
 }
 
-export interface SimulationRequest {
+/** Pasmo komfortu wybrane przed przebiegiem; brak obu granic - pasmo budynku. */
+export interface ComfortBandOverride {
+  comfort_min_c?: number | null;
+  comfort_max_c?: number | null;
+}
+
+export interface SimulationRequest extends ComfortBandOverride {
   scenario_id: string;
   strategy: string;
   start?: string | null;
@@ -448,7 +459,7 @@ export interface SimulationRequest {
   label?: string;
 }
 
-export interface ComparisonRequest {
+export interface ComparisonRequest extends ComfortBandOverride {
   scenario_id: string;
   start?: string | null;
   days: number;

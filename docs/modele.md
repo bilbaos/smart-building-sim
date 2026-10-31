@@ -422,6 +422,25 @@ zewnetrznej o stalej czasowej doby. Bez tego kazda godzina pracy klimatyzacji z 
 nastawa byla liczona jako dyskomfort - w obu scenariuszach naraz, wiec metryka tracila
 zdolnosc rozrozniania.
 
+### Pasmo komfortu wybrane przed przebiegiem
+
+Pasmo budynku (np. 20-24 C dla domu) mozna przed przebiegiem zastapic wlasnym
+(`comfort_min_c`, `comfort_max_c`; 16-28 C, co najmniej 2 K - tyle wymaga histereza pompy
+ciepla z zapasem). Pasmo dziala identycznie w obu porownywanych przebiegach, bo modyfikuje
+budynek, a nie strategie. Nastawy budynku sa przenoszone do nowego pasma
+(`BuildingConfig.with_comfort_band`):
+
+| Wielkosc | Przeliczenie |
+| --- | --- |
+| Nastawa bazowa, przegrzewania i obnizenia, temperatura poczatkowa | zachowuja polozenie wzgledem granic pasma: `T' = min' + (T - min) * (max' - min') / (max - min)` |
+| Gorna granica letnia | przesuwa sie razem z gorna granica (zachowuje rozszerzenie adaptacyjne) |
+| Nastawa chlodzenia i wychladzania | przesuwaja sie razem z gorna granica, w granicach `[min', max'_lato]` |
+
+Dla domu i pasma 22-26 C nastawa bazowa wynosi wiec 23,5 C, obnizenie 22,8 C, a
+przegrzewanie 25 C. Wezsze pasmo zostawia strategii mniej miejsca na prace na bezwladnosci
+cieplnej, wiec oszczednosc zalezy od wybranego pasma - raport zapisuje pasmo, w ktorym
+liczono przebieg.
+
 Dla cieplej wody dopuszczalny jest udzial do 2% czasu poboru ponizej progu. W rozdzielczosci
 minutowej krotki spadek na koncu dlugiego poboru jest wlasciwoscia zasobnika, a nie skutkiem
 decyzji sterowania, i nie moze uniewazniac calego przebiegu. Terminy pozostaja bez tolerancji.

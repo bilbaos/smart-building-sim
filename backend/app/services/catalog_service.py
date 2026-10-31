@@ -141,9 +141,7 @@ class CatalogService:
         device = self.catalog.get(device_id)
         if device.built_in:
             raise CatalogReadOnlyError(f"Urzadzenie {device_id!r} jest wbudowane")
-        users = sorted(
-            spec.id for spec, _ in self.specs() if device_id in spec.devices.values()
-        )
+        users = sorted(spec.id for spec, _ in self.specs() if device_id in spec.devices.values())
         if users:
             raise CatalogConflictError(
                 f"Urzadzenie {device_id!r} jest uzywane w budynkach: {', '.join(users)}"

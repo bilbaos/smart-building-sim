@@ -19,6 +19,7 @@ from conftest import (  # katalog testow jest w sciezce importu pytest
     SUMMER_START,
     WINTER_START,
 )
+from pydantic import ValidationError
 
 from app.control.registry import BASELINE, OPTIMIZED
 from app.metrics.comparison import build_comparison
@@ -391,3 +392,87 @@ class TestSimulationService:
 
         assert start.hour == 0 and start.minute == 0
         assert start + timedelta(days=7) <= service.default_start(7.0) + timedelta(days=7)
+
+
+class TestComfortBandOverride:
+    """Pasmo komfortu wybrane przed przebiegiem zamiast pasma budynku."""
+
+    def test_building_band_leaves_building_unchanged(self, scenario: ScenarioConfig) -> None:
+        building = scenario.building
+
+        same = building.with_comfort_band(building.comfort_min_c, building.comfort_max_c)
+
+        for key, value in building.model_dump().items():
+            assert getattr(same, key) == pytest.approx(value), key
+
+    @pytest.mark.parametrize("band", [(21.0, 23.0), (18.0, 26.0), (22.5, 27.0), (16.0, 18.0)])
+    def test_setpoints_are_moved_into_the_band(
+        self, scenarios: dict[str, ScenarioConfig], band: tuple[float, float]
+    ) -> None:
+        for scenario in scenarios.values():
+            original = scenario.building
+
+            building = original.with_comfort_band(*band)
+
+            low, high = band
+            assert (building.comfort_min_c, building.comfort_max_c) == band
+            assert low <= building.setback_setpoint_c <= building.base_setpoint_c
+            assert building.base_setpoint_c <= building.preheat_setpoint_c <= high
+            assert low <= building.initial_indoor_temp_c <= high
+            assert building.comfort_max_summer_c - high == pytest.approx(
+                original.comfort_max_summer_c - original.comfort_max_c
+            )
+            assert low <= building.precool_setpoint_c <= building.cooling_setpoint_c
+            assert building.cooling_setpoint_c <= building.comfort_max_summer_c
+
+    def test_warmer_band_heats_the_house_more(self, service: SimulationService) -> None:
+        def mean_indoor(**band: float) -> tuple[float, float | None]:
+            request = SimulationRequest(
+                scenario_id="default",
+                strategy=BASELINE,
+                start=WINTER_START,
+                days=1.0,
+                seed=4,
+                allow_network=False,
+                **band,
+            )
+            report, result = service.run_batch(request)
+            temperatures = [sample.indoor_temp_c for sample in result.samples]
+            return sum(temperatures) / len(temperatures), report.comfort_min_c
+
+        default_mean, default_min = mean_indoor()
+        warm_mean, warm_min = mean_indoor(comfort_min_c=22.0, comfort_max_c=26.0)
+
+        assert default_min == 20.0
+        assert warm_min == 22.0
+        assert warm_mean > default_mean + 1.0
+
+    def test_comparison_uses_the_band_in_both_runs(self, service: SimulationService) -> None:
+        comparison = service.compare(
+            ComparisonRequest(
+                scenario_id="apartment",
+                start=WINTER_START,
+                days=0.5,
+                seed=5,
+                allow_network=False,
+                comfort_min_c=19.0,
+                comfort_max_c=23.0,
+            )
+        )
+
+        for report in (comparison.baseline, comparison.optimized):
+            assert (report.comfort_min_c, report.comfort_max_c) == (19.0, 23.0)
+
+    @pytest.mark.parametrize(
+        "band",
+        [
+            {"comfort_min_c": 21.0},
+            {"comfort_max_c": 24.0},
+            {"comfort_min_c": 21.0, "comfort_max_c": 22.5},
+            {"comfort_min_c": 15.0, "comfort_max_c": 22.0},
+            {"comfort_min_c": 22.0, "comfort_max_c": 29.0},
+        ],
+    )
+    def test_invalid_band_is_rejected(self, band: dict[str, float]) -> None:
+        with pytest.raises(ValidationError):
+            ComparisonRequest(scenario_id="default", **band)

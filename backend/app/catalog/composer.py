@@ -121,11 +121,16 @@ class ThermalCoefficients:
 
     @classmethod
     def from_reference(
-        cls, area_m2: float, ua_kw: float, ventilation_kw: float, capacity_kwh: float,
+        cls,
+        area_m2: float,
+        ua_kw: float,
+        ventilation_kw: float,
+        capacity_kwh: float,
         window_m2: float,
     ) -> ThermalCoefficients:
-        return cls(ua_kw / area_m2, ventilation_kw / area_m2, capacity_kwh / area_m2,
-                   window_m2 / area_m2)
+        return cls(
+            ua_kw / area_m2, ventilation_kw / area_m2, capacity_kwh / area_m2, window_m2 / area_m2
+        )
 
 
 @dataclass(frozen=True)
@@ -419,7 +424,8 @@ def _compose(spec: BuildingSpec, selection: _Selection) -> ScenarioConfig:
         runs = settings.washing_runs_per_week
         appliance_rules.append(
             _appliance_rule(
-                "washing_machine", 1.0 + residents if runs is None else runs,
+                "washing_machine",
+                1.0 + residents if runs is None else runs,
                 profile.washing_window,
             )
         )
@@ -441,7 +447,8 @@ def _compose(spec: BuildingSpec, selection: _Selection) -> ScenarioConfig:
         runs = settings.dishwasher_runs_per_week
         appliance_rules.append(
             _appliance_rule(
-                "dishwasher", 2.0 + residents if runs is None else runs,
+                "dishwasher",
+                2.0 + residents if runs is None else runs,
                 profile.dishwasher_window,
             )
         )
@@ -452,7 +459,8 @@ def _compose(spec: BuildingSpec, selection: _Selection) -> ScenarioConfig:
         runs = settings.vacuum_runs_per_week
         appliance_rules.append(
             _appliance_rule(
-                "roomba", profile.vacuum_runs_per_week if runs is None else runs,
+                "roomba",
+                profile.vacuum_runs_per_week if runs is None else runs,
                 profile.vacuum_window,
             )
         )
@@ -606,13 +614,14 @@ def describe_scenario(scenario: ScenarioConfig) -> list[PreviewParameter]:
         unit = devices.air_conditioner
         add("Chlodzenie", unit.name, unit.max_cooling_kw, "kW", 1)
 
-    runs = {rule.device_id: rule.runs_per_week for rule in scenario.requests.appliances
-            if rule.linked_to is None}
+    runs = {
+        rule.device_id: rule.runs_per_week
+        for rule in scenario.requests.appliances
+        if rule.linked_to is None
+    }
     for appliance in devices.shiftables:
-        add("Urzadzenia", f"{appliance.name} - energia cyklu", appliance.cycle_energy_kwh,
-            "kWh", 3)
-        add("Urzadzenia", f"{appliance.name} - czas cyklu",
-            str(appliance.duration_minutes), "min")
+        add("Urzadzenia", f"{appliance.name} - energia cyklu", appliance.cycle_energy_kwh, "kWh", 3)
+        add("Urzadzenia", f"{appliance.name} - czas cyklu", str(appliance.duration_minutes), "min")
         if appliance.id in runs:
             add("Urzadzenia", f"{appliance.name} - cykle w tygodniu", runs[appliance.id], "", 1)
     for charge_rule in scenario.requests.chargers:

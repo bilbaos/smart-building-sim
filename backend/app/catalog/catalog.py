@@ -36,8 +36,11 @@ class DeviceCatalog:
         order = {category: index for index, category in enumerate(DeviceCategory)}
         return sorted(
             self._devices.values(),
-            key=lambda device: (order[DeviceCategory(device.category)], not device.built_in,
-                                device.name),
+            key=lambda device: (
+                order[DeviceCategory(device.category)],
+                not device.built_in,
+                device.name,
+            ),
         )
 
 

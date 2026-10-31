@@ -244,8 +244,11 @@ class TestComposer:
     def test_insulation_standard_orders_heat_loss(self, catalog: DeviceCatalog) -> None:
         losses = [
             compose_scenario(house_spec(insulation=standard), catalog).building.heat_loss_kw_per_k
-            for standard in (InsulationStandard.OLD, InsulationStandard.MEDIUM,
-                             InsulationStandard.NEW)
+            for standard in (
+                InsulationStandard.OLD,
+                InsulationStandard.MEDIUM,
+                InsulationStandard.NEW,
+            )
         ]
 
         assert losses[0] > losses[1] > losses[2]
@@ -262,7 +265,9 @@ class TestComposer:
     def test_settings_override_default_cycles(self, catalog: DeviceCatalog) -> None:
         spec = house_spec(settings={"washing_runs_per_week": 2.0})
 
-        rules = {rule.device_id: rule for rule in compose_scenario(spec, catalog).requests.appliances}
+        rules = {
+            rule.device_id: rule for rule in compose_scenario(spec, catalog).requests.appliances
+        }
 
         assert rules["washing_machine"].runs_per_week == 2.0
 
@@ -293,21 +298,44 @@ class TestComposer:
         ("spec_factory", "message"),
         [
             (lambda: house_spec(devices={"dhw_tank": "galmet-sgws-maxi-250"}), "heat_pump"),
-            (lambda: house_spec(devices={**HOUSE_DEVICES, "dhw_tank": "generic-dhw-150"}),
-             "pompa ciepla"),
-            (lambda: apartment_spec(devices={**APARTMENT_DEVICES,
-                                             "heat_pump": "panasonic-tcap-9"}), "heat_pump"),
-            (lambda: apartment_spec(devices={**APARTMENT_DEVICES,
-                                             "pv_module": "jinko-jkm430n-54hl4r-v"}),
-             "pv_module"),
+            (
+                lambda: house_spec(devices={**HOUSE_DEVICES, "dhw_tank": "generic-dhw-150"}),
+                "pompa ciepla",
+            ),
+            (
+                lambda: apartment_spec(
+                    devices={**APARTMENT_DEVICES, "heat_pump": "panasonic-tcap-9"}
+                ),
+                "heat_pump",
+            ),
+            (
+                lambda: apartment_spec(
+                    devices={**APARTMENT_DEVICES, "pv_module": "jinko-jkm430n-54hl4r-v"}
+                ),
+                "pv_module",
+            ),
             (lambda: house_spec(devices={**HOUSE_DEVICES, "battery": "byd-hvs-10-2"}), "PV"),
-            (lambda: house_spec(devices={**HOUSE_DEVICES, "pv_module": "jinko-jkm430n-54hl4r-v"}),
-             "modulow"),
+            (
+                lambda: house_spec(
+                    devices={**HOUSE_DEVICES, "pv_module": "jinko-jkm430n-54hl4r-v"}
+                ),
+                "modulow",
+            ),
             (lambda: house_spec(devices={**HOUSE_DEVICES, "wallbox": "zaptec-go-2"}), "Wallbox"),
-            (lambda: house_spec(devices={**HOUSE_DEVICES, "tumble_dryer": "bosch-wrb247cxpl",
-                                         "washing_machine": "bosch-sms6eci12e"}), "kategorii"),
-            (lambda: house_spec(devices={**HOUSE_DEVICES, "lighting": "nie-ma-takiej"}),
-             "nie-ma-takiej"),
+            (
+                lambda: house_spec(
+                    devices={
+                        **HOUSE_DEVICES,
+                        "tumble_dryer": "bosch-wrb247cxpl",
+                        "washing_machine": "bosch-sms6eci12e",
+                    }
+                ),
+                "kategorii",
+            ),
+            (
+                lambda: house_spec(devices={**HOUSE_DEVICES, "lighting": "nie-ma-takiej"}),
+                "nie-ma-takiej",
+            ),
         ],
     )
     def test_invalid_selection_is_reported(

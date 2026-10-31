@@ -71,6 +71,10 @@ class SimulationConfig(BaseModel):
     #: Co ile krokow wywolywac callback telemetrii w trybie live.
     broadcast_every_ticks: int = 5
     label: str = ""
+    #: Pasmo komfortu, w ktorym liczono przebieg (zapis do raportu; budynek bierze je ze
+    #: scenariusza).
+    comfort_min_c: float | None = None
+    comfort_max_c: float | None = None
 
     @property
     def end(self) -> datetime:

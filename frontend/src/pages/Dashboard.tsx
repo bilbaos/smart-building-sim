@@ -272,8 +272,12 @@ function RunView({ runId }: { runId: string }) {
             {samples.length > 0 ? (
               <TemperatureChart
                 samples={samples}
-                comfortMin={scenario?.comfort_min_c ?? 20}
-                comfortMax={scenario?.comfort_max_c ?? 24}
+                comfortMin={
+                  live?.comfort_min_c ?? report?.comfort_min_c ?? scenario?.comfort_min_c ?? 20
+                }
+                comfortMax={
+                  live?.comfort_max_c ?? report?.comfort_max_c ?? scenario?.comfort_max_c ?? 24
+                }
               />
             ) : (
               <EmptyState

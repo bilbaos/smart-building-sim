@@ -48,6 +48,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--out", default=None, help="Katalog na pliki CSV z wynikami i szeregami czasowymi"
     )
+    parser.add_argument(
+        "--comfort",
+        type=float,
+        nargs=2,
+        metavar=("MIN", "MAX"),
+        default=None,
+        help="Pasmo komfortu w C zamiast pasma budynku, np. --comfort 21 25",
+    )
     return parser.parse_args()
 
 
@@ -55,6 +63,7 @@ def main() -> int:
     args = parse_args()
     service = SimulationService()
     start = datetime.fromisoformat(args.start) if args.start else None
+    comfort_min_c, comfort_max_c = args.comfort or (None, None)
 
     results: list[ComparisonReport] = []
     for seed in args.seeds:
@@ -66,6 +75,8 @@ def main() -> int:
             baseline_strategy=args.baseline,
             optimized_strategy=args.optimized,
             allow_network=not args.offline,
+            comfort_min_c=comfort_min_c,
+            comfort_max_c=comfort_max_c,
         )
         comparison = service.compare(request)
         results.append(comparison)
@@ -91,6 +102,8 @@ def _print_report(comparison: ComparisonReport) -> None:
         f"start {comparison.start:%Y-%m-%d} | {comparison.days:g} dni | ziarno {comparison.seed}"
     )
     print(f"Zrodlo pogody: {optimized.weather_source}")
+    if optimized.comfort_min_c is not None and optimized.comfort_max_c is not None:
+        print(f"Pasmo komfortu: {optimized.comfort_min_c:g}-{optimized.comfort_max_c:g} C")
     print("=" * 78)
 
     rows = [

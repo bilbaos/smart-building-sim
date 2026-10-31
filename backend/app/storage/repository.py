@@ -160,15 +160,19 @@ class CatalogRepository:
     """Urzadzenia i budynki uzytkownika; walidacja tresci nalezy do warstwy katalogu."""
 
     def save_device(self, device_id: str, category: str, name: str, data_json: str) -> None:
-        record = CatalogDeviceRecord(id=device_id, category=category, name=name,
-                                     data_json=data_json)
+        record = CatalogDeviceRecord(
+            id=device_id, category=category, name=name, data_json=data_json
+        )
         with session_scope() as session:
             session.merge(record)
 
     def list_devices(self) -> list[CatalogDeviceRecord]:
         with session_scope() as session:
-            records = list(session.exec(select(CatalogDeviceRecord)
-                                        .order_by(col(CatalogDeviceRecord.created_at))))
+            records = list(
+                session.exec(
+                    select(CatalogDeviceRecord).order_by(col(CatalogDeviceRecord.created_at))
+                )
+            )
             return SimulationRepository._detach(session, records)
 
     def delete_device(self, device_id: str) -> bool:
@@ -186,8 +190,9 @@ class CatalogRepository:
 
     def list_buildings(self) -> list[BuildingRecord]:
         with session_scope() as session:
-            records = list(session.exec(select(BuildingRecord)
-                                        .order_by(col(BuildingRecord.created_at))))
+            records = list(
+                session.exec(select(BuildingRecord).order_by(col(BuildingRecord.created_at)))
+            )
             return SimulationRepository._detach(session, records)
 
     def delete_building(self, building_id: str) -> bool:

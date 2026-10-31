@@ -114,6 +114,7 @@ cd backend
 python scripts/run_comparison.py --days 7 --offline
 python scripts/run_comparison.py --scenario house_pv --start 2026-01-12 --days 14 --out exports/
 python scripts/run_comparison.py --seeds 0 1 2 3 4
+python scripts/run_comparison.py --scenario apartment --comfort 21 25   # wlasne pasmo komfortu
 ```
 
 Flaga `--offline` wymusza generator pogody syntetycznej, wiec przebieg nie wymaga sieci
@@ -146,7 +147,7 @@ Cena odsprzedazy energii z PV (0,35 zl/kWh) jest stalym przyblizeniem net-billin
 
 ```bash
 cd backend
-python -m pytest              # 265 testow
+python -m pytest              # 279 testow
 python -m ruff check .
 python -m mypy app scripts
 

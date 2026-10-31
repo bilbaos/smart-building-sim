@@ -89,9 +89,7 @@ class _ApplianceLabel(CatalogDeviceBase):
     program_duration_min: int = certified(
         "Czas programu eco", "min", SOURCE_EU_LABEL, ge=10, le=720
     )
-    standby_w: float = certified(
-        "Pobor w czuwaniu", "W", SOURCE_PRODUCT_FICHE, ge=0.0, le=20.0
-    )
+    standby_w: float = certified("Pobor w czuwaniu", "W", SOURCE_PRODUCT_FICHE, ge=0.0, le=20.0)
     delay_start_w: float = certified(
         "Pobor przy opoznionym starcie", "W", SOURCE_PRODUCT_FICHE, ge=0.0, le=20.0
     )
@@ -131,9 +129,7 @@ class HeatPump(CatalogDeviceBase):
     """
 
     category: Literal["heat_pump"] = "heat_pump"
-    heating_kw_a7: float = certified(
-        "Moc grzewcza A7/W35", "kW", SOURCE_KEYMARK, gt=0.0, le=50.0
-    )
+    heating_kw_a7: float = certified("Moc grzewcza A7/W35", "kW", SOURCE_KEYMARK, gt=0.0, le=50.0)
     cop_a7: float = certified("COP A7/W35", "-", SOURCE_KEYMARK, gt=1.0, le=10.0)
     heating_kw_a2: float | None = certified(
         "Moc grzewcza A2/W35", "kW", SOURCE_KEYMARK, default=None, gt=0.0, le=50.0
@@ -149,16 +145,18 @@ class HeatPump(CatalogDeviceBase):
     cop_am15: float | None = certified(
         "COP A-15/W35", "-", SOURCE_DATASHEET, default=None, gt=1.0, le=10.0
     )
-    scop: float = certified("SCOP (W35, klimat umiarkowany)", "-", SOURCE_PRODUCT_FICHE,
-                            gt=1.0, le=10.0)
+    scop: float = certified(
+        "SCOP (W35, klimat umiarkowany)", "-", SOURCE_PRODUCT_FICHE, gt=1.0, le=10.0
+    )
     min_heating_kw: float = certified(
         "Minimalna moc grzewcza", "kW", SOURCE_KEYMARK, gt=0.0, le=50.0
     )
     backup_heater_kw: float = certified(
         "Moc grzalki dodatkowej Psup", "kW", SOURCE_PRODUCT_FICHE, ge=0.0, le=20.0
     )
-    standby_w: float = certified("Pobor w czuwaniu PSB", "W", SOURCE_PRODUCT_FICHE,
-                                 ge=0.0, le=100.0)
+    standby_w: float = certified(
+        "Pobor w czuwaniu PSB", "W", SOURCE_PRODUCT_FICHE, ge=0.0, le=100.0
+    )
 
     @model_validator(mode="after")
     def _validate_capacity(self) -> HeatPump:
@@ -178,9 +176,7 @@ class DHWTank(CatalogDeviceBase):
     heater_kw: float = certified(
         "Moc grzalki lub ladowania", "kW", SOURCE_DATASHEET, gt=0.0, le=20.0
     )
-    heating: Literal["heat_pump", "electric"] = certified(
-        "Rodzaj grzania", "", SOURCE_DATASHEET
-    )
+    heating: Literal["heat_pump", "electric"] = certified("Rodzaj grzania", "", SOURCE_DATASHEET)
 
 
 class AirConditioner(CatalogDeviceBase):
@@ -189,8 +185,7 @@ class AirConditioner(CatalogDeviceBase):
         "Moc chlodnicza Pdesignc", "kW", SOURCE_EU_LABEL, gt=0.0, le=20.0
     )
     seer: float = certified("SEER", "-", SOURCE_EU_LABEL, gt=1.0, le=15.0)
-    standby_w: float = certified("Pobor w czuwaniu PSB", "W", SOURCE_PRODUCT_FICHE,
-                                 ge=0.0, le=50.0)
+    standby_w: float = certified("Pobor w czuwaniu PSB", "W", SOURCE_PRODUCT_FICHE, ge=0.0, le=50.0)
 
 
 class Wallbox(CatalogDeviceBase):
@@ -225,9 +220,7 @@ class Battery(CatalogDeviceBase):
         "Pojemnosc uzytkowa", "kWh", SOURCE_DATASHEET, gt=0.0, le=100.0
     )
     max_charge_kw: float = certified("Moc ladowania", "kW", SOURCE_DATASHEET, gt=0.0, le=50.0)
-    max_discharge_kw: float = certified(
-        "Moc rozladowania", "kW", SOURCE_DATASHEET, gt=0.0, le=50.0
-    )
+    max_discharge_kw: float = certified("Moc rozladowania", "kW", SOURCE_DATASHEET, gt=0.0, le=50.0)
     round_trip_efficiency_pct: float = certified(
         "Sprawnosc cyklu AC-AC", "%", SOURCE_DATASHEET, ge=50.0, le=100.0
     )
@@ -236,22 +229,18 @@ class Battery(CatalogDeviceBase):
 
 class RobotVacuum(CatalogDeviceBase):
     category: Literal["robot_vacuum"] = "robot_vacuum"
-    battery_wh: float = certified("Energia akumulatora", "Wh", SOURCE_DATASHEET, gt=0.0,
-                                  le=500.0)
+    battery_wh: float = certified("Energia akumulatora", "Wh", SOURCE_DATASHEET, gt=0.0, le=500.0)
     cleaning_min: int = certified("Czas sprzatania", "min", SOURCE_DATASHEET, ge=5, le=600)
     charging_min: int = certified("Czas ladowania", "min", SOURCE_DATASHEET, ge=5, le=600)
-    standby_w: float = certified("Pobor stacji w czuwaniu", "W", SOURCE_DATASHEET,
-                                 ge=0.0, le=20.0)
+    standby_w: float = certified("Pobor stacji w czuwaniu", "W", SOURCE_DATASHEET, ge=0.0, le=20.0)
 
 
 class SmartPlugs(CatalogDeviceBase):
     """Ladowarki akumulatorowe w inteligentnych gniazdkach (rower, laptopy)."""
 
     category: Literal["smart_plugs"] = "smart_plugs"
-    battery_wh: float = certified("Energia akumulatora", "Wh", SOURCE_DATASHEET, gt=0.0,
-                                  le=10000.0)
-    charger_power_w: float = certified("Moc ladowarki", "W", SOURCE_DATASHEET, gt=0.0,
-                                       le=3700.0)
+    battery_wh: float = certified("Energia akumulatora", "Wh", SOURCE_DATASHEET, gt=0.0, le=10000.0)
+    charger_power_w: float = certified("Moc ladowarki", "W", SOURCE_DATASHEET, gt=0.0, le=3700.0)
 
 
 CatalogDevice = Annotated[

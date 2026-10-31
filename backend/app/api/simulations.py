@@ -263,6 +263,8 @@ def _live_view(live: LiveRun) -> LiveRunView:
         tariff_id=config.tariff_id,
         strategy=config.strategy,
         speed_minutes_per_second=config.speed_minutes_per_second,
+        comfort_min_c=config.comfort_min_c,
+        comfort_max_c=config.comfort_max_c,
         error=live.error,
         last_sample=live.last_sample,
         report=live.report,

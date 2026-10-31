@@ -19,7 +19,7 @@ from enum import StrEnum
 from inspect import isawaitable
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.control.registry import BASELINE, OPTIMIZED, build_strategy
 from app.core.config import Settings, get_settings
@@ -61,7 +61,40 @@ class LiveStatus(StrEnum):
     ERROR = "error"
 
 
-class SimulationRequest(BaseModel):
+#: Zakres temperatur, ktory mozna podac jako pasmo komfortu przebiegu.
+COMFORT_LIMIT_MIN_C = 16.0
+COMFORT_LIMIT_MAX_C = 28.0
+#: Najwezsze pasmo: miesci histereze pompy ciepla i zostawia strategii miejsce na
+#: przesuniecie nastawy.
+COMFORT_MIN_WIDTH_K = 2.0
+
+
+class ComfortBandOverride(BaseModel):
+    """Pasmo komfortu wybrane przed przebiegiem; brak wartosci - pasmo budynku."""
+
+    comfort_min_c: float | None = Field(
+        default=None, ge=COMFORT_LIMIT_MIN_C, le=COMFORT_LIMIT_MAX_C
+    )
+    comfort_max_c: float | None = Field(
+        default=None, ge=COMFORT_LIMIT_MIN_C, le=COMFORT_LIMIT_MAX_C
+    )
+
+    @model_validator(mode="after")
+    def _validate_band(self) -> ComfortBandOverride:
+        if (self.comfort_min_c is None) != (self.comfort_max_c is None):
+            raise ValueError("Pasmo komfortu wymaga obu granic: dolnej i gornej")
+        if (
+            self.comfort_min_c is not None
+            and self.comfort_max_c is not None
+            and self.comfort_max_c - self.comfort_min_c < COMFORT_MIN_WIDTH_K
+        ):
+            raise ValueError(
+                f"Pasmo komfortu musi miec co najmniej {COMFORT_MIN_WIDTH_K:g} K szerokosci"
+            )
+        return self
+
+
+class SimulationRequest(ComfortBandOverride):
     """Parametry uruchomienia pojedynczego przebiegu."""
 
     scenario_id: str = "default"
@@ -78,7 +111,7 @@ class SimulationRequest(BaseModel):
     allow_network: bool | None = None
 
 
-class ComparisonRequest(BaseModel):
+class ComparisonRequest(ComfortBandOverride):
     """Parametry pary przebiegow: bez optymalizacji i z optymalizacja."""
 
     scenario_id: str = "default"
@@ -160,6 +193,14 @@ class SimulationService:
                 f"Nie znaleziono scenariusza {scenario_id!r}. Dostepne: {available}"
             ) from exc
 
+    def scenario_for(self, request: ComfortBandOverride, scenario_id: str) -> ScenarioConfig:
+        """Scenariusz z pasmem komfortu wybranym w zadaniu (jesli podano)."""
+        scenario = self.scenario(scenario_id)
+        if request.comfort_min_c is None or request.comfort_max_c is None:
+            return scenario
+        building = scenario.building.with_comfort_band(request.comfort_min_c, request.comfort_max_c)
+        return scenario.model_copy(update={"building": building})
+
     # ------------------------------------------------------------------
     # Przygotowanie przebiegu
     # ------------------------------------------------------------------
@@ -221,7 +262,11 @@ class SimulationService:
         )
 
     def _config_from_request(
-        self, request: SimulationRequest, start: datetime, strategy: str | None = None
+        self,
+        request: SimulationRequest,
+        scenario: ScenarioConfig,
+        start: datetime,
+        strategy: str | None = None,
     ) -> SimulationConfig:
         return SimulationConfig(
             scenario_id=request.scenario_id,
@@ -237,6 +282,8 @@ class SimulationService:
             timeseries_resolution_minutes=request.timeseries_resolution_minutes,
             broadcast_every_ticks=self.settings.live_broadcast_every_ticks,
             label=request.label,
+            comfort_min_c=scenario.building.comfort_min_c,
+            comfort_max_c=scenario.building.comfort_max_c,
         )
 
     # ------------------------------------------------------------------
@@ -244,9 +291,9 @@ class SimulationService:
     # ------------------------------------------------------------------
     def run_batch(self, request: SimulationRequest) -> tuple[RunReport, SimulationResult]:
         """Przelicza caly okres i zapisuje wynik w bazie."""
-        scenario = self.scenario(request.scenario_id)
+        scenario = self.scenario_for(request, request.scenario_id)
         start = request.start or self.default_start(request.days)
-        config = self._config_from_request(request, start)
+        config = self._config_from_request(request, scenario, start)
         # Tryb wsadowy niezaleznie od zadania - petla live ma osobne wejscie.
         config.mode = SimulationMode.BATCH
 
@@ -266,7 +313,7 @@ class SimulationService:
 
     def compare(self, request: ComparisonRequest) -> ComparisonReport:
         """Uruchamia pare przebiegow na wspolnych danych wejsciowych."""
-        scenario = self.scenario(request.scenario_id)
+        scenario = self.scenario_for(request, request.scenario_id)
         start = request.start or self.default_start(request.days)
 
         base_request = SimulationRequest(
@@ -281,10 +328,10 @@ class SimulationService:
         )
 
         baseline_config = self._config_from_request(
-            base_request, start, strategy=request.baseline_strategy
+            base_request, scenario, start, strategy=request.baseline_strategy
         )
         optimized_config = self._config_from_request(
-            base_request, start, strategy=request.optimized_strategy
+            base_request, scenario, start, strategy=request.optimized_strategy
         )
         baseline_config.label = "Bez optymalizacji"
         optimized_config.label = "Z optymalizacja"
@@ -336,9 +383,9 @@ class SimulationService:
         self, request: SimulationRequest, listener: TickListener | None = None
     ) -> LiveRun:
         """Uruchamia przebieg w tle i zwraca jego uchwyt."""
-        scenario = self.scenario(request.scenario_id)
+        scenario = self.scenario_for(request, request.scenario_id)
         start = request.start or self.default_start(request.days)
-        config = self._config_from_request(request, start)
+        config = self._config_from_request(request, scenario, start)
         config.mode = SimulationMode.LIVE
 
         shared = self.build_shared_inputs(

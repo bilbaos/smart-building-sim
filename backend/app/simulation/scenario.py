@@ -76,6 +76,39 @@ class BuildingConfig(BaseModel):
             raise ValueError("precool_setpoint_c nie moze byc wyzsze od cooling_setpoint_c")
         return self
 
+    def with_comfort_band(self, comfort_min_c: float, comfort_max_c: float) -> BuildingConfig:
+        """Budynek z innym pasmem komfortu i nastawami przeniesionymi do tego pasma.
+
+        Nastawy grzania zachowuja polozenie wzgledem granic pasma (skalowanie liniowe),
+        a nastawy chlodzenia i letnia granica przesuwaja sie razem z gorna granica -
+        dzieki temu strategia ma w nowym pasmie te same proporcje swobody co w budynku
+        referencyjnym.
+        """
+        scale = (comfort_max_c - comfort_min_c) / (self.comfort_max_c - self.comfort_min_c)
+        shift = comfort_max_c - self.comfort_max_c
+
+        def winter(value: float) -> float:
+            mapped = comfort_min_c + (value - self.comfort_min_c) * scale
+            return round(min(comfort_max_c, max(comfort_min_c, mapped)), 2)
+
+        summer_max = self.comfort_max_summer_c + shift
+        cooling = min(summer_max, max(comfort_min_c, self.cooling_setpoint_c + shift))
+        precool = min(cooling, max(comfort_min_c, self.precool_setpoint_c + shift))
+        return BuildingConfig.model_validate(
+            {
+                **self.model_dump(),
+                "comfort_min_c": comfort_min_c,
+                "comfort_max_c": comfort_max_c,
+                "comfort_max_summer_c": summer_max,
+                "initial_indoor_temp_c": winter(self.initial_indoor_temp_c),
+                "base_setpoint_c": winter(self.base_setpoint_c),
+                "preheat_setpoint_c": winter(self.preheat_setpoint_c),
+                "setback_setpoint_c": winter(self.setback_setpoint_c),
+                "cooling_setpoint_c": round(cooling, 2),
+                "precool_setpoint_c": round(precool, 2),
+            }
+        )
+
     def comfort_max_at(self, running_mean_outdoor_c: float) -> float:
         """Gorna granica pasma komfortu przy danej sredniej biezacej temperaturze zewnetrznej."""
         span = self.adaptive_band_high_c - self.adaptive_band_low_c
