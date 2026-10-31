@@ -10,12 +10,12 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { api } from '@/api/client';
 import type { SimulationMode } from '@/api/types';
 import { PriceChart } from '@/components/charts/PriceChart';
-import { Card, ErrorBanner, Loader, MetricCard } from '@/components/ui';
+import { Badge, Card, ErrorBanner, Loader, MetricCard } from '@/components/ui';
 import { useAction, useResource } from '@/hooks/useAsync';
 import { formatKw, formatNumber, formatPln, formatPrice, formatTemp } from '@/lib/format';
 import { useSimulationStore } from '@/store/useSimulationStore';
@@ -24,6 +24,8 @@ const DAY_OPTIONS = [1, 3, 7, 14, 30];
 
 export function Config() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedScenario = searchParams.get('scenario');
   const startRun = useSimulationStore((state) => state.startRun);
 
   const catalog = useResource(
@@ -46,9 +48,11 @@ export function Config() {
 
   useEffect(() => {
     if (scenarios.length > 0 && !scenarioId) {
-      setScenarioId(scenarios[0].id);
+      // Kreator budynku przekierowuje tu z ?scenario=<id> zapisanego budynku.
+      const requested = scenarios.find((item) => item.id === requestedScenario);
+      setScenarioId((requested ?? scenarios[0]).id);
     }
-  }, [scenarios, scenarioId]);
+  }, [scenarios, scenarioId, requestedScenario]);
 
   useEffect(() => {
     if (!strategy && strategies.length > 0) {
@@ -134,6 +138,7 @@ export function Config() {
                   {scenarios.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
+                      {item.custom ? ' (wlasny)' : ''}
                     </option>
                   ))}
                 </select>
@@ -146,7 +151,12 @@ export function Config() {
             </div>
 
             {scenario && (
-              <p className="mt-3 text-sm text-slate-400">{scenario.description}</p>
+              <p className="mt-3 text-sm text-slate-400">
+                {scenario.custom && (
+                  <Badge className="mr-2 bg-sky-500/15 text-sky-300">wlasny</Badge>
+                )}
+                {scenario.description || 'Budynek utworzony w kreatorze.'}
+              </p>
             )}
             {tariff && (
               <p className="mt-1 text-xs text-slate-500">

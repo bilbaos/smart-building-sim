@@ -5,12 +5,17 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sqlmodel import Session, desc, select
+from sqlmodel import Session, col, desc, select
 
 from app.metrics.comparison import ComparisonReport
 from app.metrics.report import RunReport
 from app.storage.database import session_scope
-from app.storage.models import ComparisonRecord, SimulationRunRecord
+from app.storage.models import (
+    BuildingRecord,
+    CatalogDeviceRecord,
+    ComparisonRecord,
+    SimulationRunRecord,
+)
 
 
 class RunNotFoundError(KeyError):
@@ -149,3 +154,46 @@ class SimulationRepository:
         for record in records:
             session.expunge(record)
         return records
+
+
+class CatalogRepository:
+    """Urzadzenia i budynki uzytkownika; walidacja tresci nalezy do warstwy katalogu."""
+
+    def save_device(self, device_id: str, category: str, name: str, data_json: str) -> None:
+        record = CatalogDeviceRecord(id=device_id, category=category, name=name,
+                                     data_json=data_json)
+        with session_scope() as session:
+            session.merge(record)
+
+    def list_devices(self) -> list[CatalogDeviceRecord]:
+        with session_scope() as session:
+            records = list(session.exec(select(CatalogDeviceRecord)
+                                        .order_by(col(CatalogDeviceRecord.created_at))))
+            return SimulationRepository._detach(session, records)
+
+    def delete_device(self, device_id: str) -> bool:
+        with session_scope() as session:
+            record = session.get(CatalogDeviceRecord, device_id)
+            if record is None:
+                return False
+            session.delete(record)
+            return True
+
+    def save_building(self, building_id: str, name: str, spec_json: str) -> None:
+        record = BuildingRecord(id=building_id, name=name, spec_json=spec_json)
+        with session_scope() as session:
+            session.merge(record)
+
+    def list_buildings(self) -> list[BuildingRecord]:
+        with session_scope() as session:
+            records = list(session.exec(select(BuildingRecord)
+                                        .order_by(col(BuildingRecord.created_at))))
+            return SimulationRepository._detach(session, records)
+
+    def delete_building(self, building_id: str) -> bool:
+        with session_scope() as session:
+            record = session.get(BuildingRecord, building_id)
+            if record is None:
+                return False
+            session.delete(record)
+            return True

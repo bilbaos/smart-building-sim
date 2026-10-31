@@ -1,0 +1,175 @@
+# Wbudowany katalog urzadzen - tylko dane z etykiet UE, kart produktu i kart katalogowych.
+# Pola kazdej kategorii opisuje app/catalog/models.py, a przeliczenie na konfiguracje
+# silnika app/catalog/converters.py. Tabela pol i stalych modelu: docs/modele.md.
+#   EPREL - europejska baza etykiet energetycznych, https://eprel.ec.europa.eu/qr/<numer>
+#   [szac.] - wartosc szacowana inzyniersko; dokument jej nie podaje.
+
+devices:
+  - id: bosch-wgh24409pl
+    category: washing_machine
+    name: Pralka Bosch Serie 6 WGH24409PL
+    eprel: "1958367"
+    # Eco 40-60 przy pelnym wsadzie 9 kg: 0,718 kWh w 3:48 h.
+    source: >-
+      EPREL 1958367; instrukcja 9001934666, rozdz. 21 (Eco 40-60, pelny wsad 9 kg)
+      i rozdz. 22 (czuwanie z aktywnym Wi-Fi)
+    energy_per_100_cycles_kwh: 71.8
+    program_duration_min: 228
+    standby_w: 2.0
+    delay_start_w: 2.0
+
+  - id: bosch-wrb247cxpl
+    category: tumble_dryer
+    name: Suszarka Bosch Serie 6 WRB247CXPL (pompa ciepla)
+    eprel: "2274445"
+    source: EPREL 2274445 (wazone zuzycie 0,79 kWh/cykl, cykl przy pelnym wsadzie 265 min)
+    energy_per_100_cycles_kwh: 79.0
+    program_duration_min: 265
+    standby_w: 2.0
+    delay_start_w: 4.0
+
+  - id: bosch-sms6eci12e
+    category: dishwasher
+    name: Zmywarka Bosch Serie 6 SMS6ECI12E
+    eprel: "1940713"
+    source: EPREL 1940713 (Eco 50, 0,543 kWh/cykl, 4:30 h)
+    energy_per_100_cycles_kwh: 54.3
+    program_duration_min: 270
+    standby_w: 2.0
+    delay_start_w: 4.0
+
+  - id: samsung-rb38c7agws9
+    category: refrigerator
+    name: Lodowka Samsung RB38C7AGWS9
+    eprel: "2101763"
+    source: EPREL 2101763 (387 l, klasa A)
+    annual_energy_kwh: 87.0
+
+  - id: philips-hue-white-e27
+    category: lighting
+    name: Philips Hue White E27
+    source: >-
+      Moc zrodla ~8,8 W i czuwanie z aktywnym Zigbee ~0,4 W [szac.] - wartosci
+      przeniesione z poprzedniego scenariusza, do potwierdzenia w EPREL
+    power_w: 8.8
+    standby_w: 0.4
+
+  - id: panasonic-tcap-9
+    category: heat_pump
+    name: Pompa ciepla Panasonic Aquarea T-CAP 9 kW
+    source: >-
+      aircon.panasonic.eu/GB_en/model/wh-mxc09j3e5/ (COP EN 14511 przy W35, grzalka 3 kW);
+      certyfikat Heat Pump Keymark 011-1W0464 (SCOP, czuwanie, minimalna moc z Pdh przy
+      +7 C dla obciazenia czesciowego); Service Manual PAPAMY2101001CE p. 20.2.1 (moc
+      9,0 kW stala od -20 do +25 C, COP A-15)
+    heating_kw_a7: 9.0
+    cop_a7: 5.08
+    heating_kw_a2: 9.0
+    cop_a2: 3.81
+    heating_kw_am7: 9.0
+    cop_am7: 3.08
+    heating_kw_am15: 9.0
+    cop_am15: 2.64
+    scop: 4.96
+    min_heating_kw: 5.4
+    backup_heater_kw: 3.0
+    standby_w: 9.0
+
+  - id: galmet-sgws-maxi-250
+    category: dhw_tank
+    name: Zasobnik CWU Galmet SGW(S) Maxi 250
+    eprel: "2715977"
+    source: >-
+      EPREL 2715977 (pojemnosc 243 l, straty postojowe S = 46 W); moc ladowania przez
+      wezownice z pompy ciepla 3 kW [szac.]
+    volume_l: 243.0
+    standing_loss_w: 46.0
+    heater_kw: 3.0
+    heating: heat_pump
+
+  - id: generic-dhw-150
+    category: dhw_tank
+    name: Podgrzewacz elektryczny CWU 150 l (typowy)
+    source: >-
+      Parametry typowe [szac.] bez dobranego modelu rynkowego: straty postojowe
+      odpowiadaja 1,8 W/K, grzalka 2 kW
+    volume_l: 150.0
+    standing_loss_w: 81.0
+    heater_kw: 2.0
+    heating: electric
+
+  - id: daikin-ftxm35r
+    category: air_conditioner
+    name: Klimatyzator Daikin Perfera FTXM35R
+    eprel: "1179263"
+    source: >-
+      EPREL 1179263 (FTXM35R2V1B / RXM35R5V1B9, Pdesignc 3,4 kW, SEER 8,7); PSB 10 W
+      [szac.] - do potwierdzenia w karcie produktu
+    pdesign_c_kw: 3.4
+    seer: 8.7
+    standby_w: 10.0
+
+  - id: zaptec-go-2
+    category: wallbox
+    name: Wallbox Zaptec Go 2
+    source: >-
+      Karta katalogowa Zaptec Go 2 (do 22 kW, 1 lub 3 fazy); prad minimalny 6 A wg
+      IEC 61851-1; czuwanie 2,5 W
+    max_power_kw: 22.0
+    phases: 3
+    min_current_a: 6.0
+    standby_w: 2.5
+
+  - id: vw-id3-pro-58
+    category: electric_vehicle
+    name: Volkswagen ID.3 Pro 58 kWh
+    source: >-
+      Akumulator 58 kWh netto, ladowarka pokladowa AC 11 kW; zuzycie 15,9 kWh/100 km
+      (EV Database, zuzycie rzeczywiste)
+    battery_net_kwh: 58.0
+    consumption_kwh_per_100km: 15.9
+    max_ac_charge_kw: 11.0
+
+  - id: jinko-jkm430n-54hl4r-v
+    category: pv_module
+    name: Jinko Tiger Neo JKM430N-54HL4R-V
+    source: Karta katalogowa Jinko Tiger Neo N-type 54HL4R-V (430 Wp)
+    power_wp: 430.0
+
+  - id: byd-hvs-10-2
+    category: battery
+    name: Magazyn energii BYD Battery-Box Premium HVS 10.2
+    source: >-
+      Karta BYD (10,24 kWh, sprawnosc akumulatora >= 96 %, SoC min. 5 %); moc ograniczona
+      falownikiem Fronius GEN24 6.0 do 6 kW; sprawnosc cyklu AC-AC 0,975 x 0,96 x 0,97
+      = ~90 % [szac.] (HTW Berlin, Stromspeicher-Inspektion 2025)
+    usable_capacity_kwh: 10.24
+    max_charge_kw: 6.0
+    max_discharge_kw: 6.0
+    round_trip_efficiency_pct: 90.0
+    min_soc_pct: 5.0
+
+  - id: irobot-roomba-combo-j7
+    category: robot_vacuum
+    name: Odkurzacz iRobot Roomba Combo j7+
+    source: >-
+      homesupport.irobot.com/articles/en_US/Knowledge/163 oraz /21019 (Li-ion 14,4 V
+      4460 mAh = 64,2 Wh, do 75 min pracy, ladowanie 2-4 h); pobor stacji 3 W [szac.]
+    battery_wh: 64.2
+    cleaning_min: 75
+    charging_min: 150
+    standby_w: 3.0
+
+  - id: generic-plugs-ebike
+    category: smart_plugs
+    name: Inteligentne gniazdka (rower elektryczny, laptopy)
+    source: Agregat kilku ladowarek - parametry typowe [szac.]
+    battery_wh: 1000.0
+    charger_power_w: 350.0
+
+  - id: generic-plugs-scooter
+    category: smart_plugs
+    name: Inteligentne gniazdka (laptop, hulajnoga)
+    source: Agregat kilku ladowarek - parametry typowe [szac.]
+    battery_wh: 1800.0
+    charger_power_w: 500.0

@@ -7,6 +7,12 @@
  */
 
 import type {
+  BuildingDraft,
+  BuildingPreview,
+  BuildingView,
+  CatalogDevice,
+  CatalogDeviceCreate,
+  CategoryDescription,
   ComparisonReport,
   ComparisonRequest,
   ComparisonSummary,
@@ -49,11 +55,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+interface ValidationIssue {
+  loc?: (string | number)[];
+  msg?: string;
+}
+
 async function readError(response: Response): Promise<string> {
   try {
-    const payload = (await response.json()) as { detail?: string };
-    if (payload.detail) {
+    const payload = (await response.json()) as { detail?: string | ValidationIssue[] };
+    if (typeof payload.detail === 'string' && payload.detail) {
       return payload.detail;
+    }
+    // Blad walidacji FastAPI (422) to lista problemow z polozeniem pola.
+    if (Array.isArray(payload.detail) && payload.detail.length > 0) {
+      return payload.detail
+        .map((issue) => {
+          const field = (issue.loc ?? []).filter((part) => part !== 'body').join('.');
+          return field ? `${field}: ${issue.msg ?? ''}` : (issue.msg ?? '');
+        })
+        .join('; ');
     }
   } catch {
     // Odpowiedz bez tresci JSON - uzywamy statusu HTTP.
@@ -102,6 +122,19 @@ export const api = {
     request<ComparisonSummary[]>(`/comparisons?limit=${limit}`),
   comparison: (comparisonId: string) =>
     request<ComparisonReport>(`/comparisons/${comparisonId}`),
+
+  catalogCategories: () => request<CategoryDescription[]>('/catalog/categories'),
+  catalogDevices: () => request<CatalogDevice[]>('/catalog/devices'),
+  createCatalogDevice: (payload: CatalogDeviceCreate) =>
+    post<CatalogDevice>('/catalog/devices', payload),
+  deleteCatalogDevice: (deviceId: string) =>
+    request<void>(`/catalog/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }),
+
+  buildings: () => request<BuildingView[]>('/buildings'),
+  previewBuilding: (draft: BuildingDraft) => post<BuildingPreview>('/buildings/preview', draft),
+  createBuilding: (draft: BuildingDraft) => post<ScenarioSummary>('/buildings', draft),
+  deleteBuilding: (buildingId: string) =>
+    request<void>(`/buildings/${encodeURIComponent(buildingId)}`, { method: 'DELETE' }),
 
   runExportUrl: (runId: string) => `${API_PREFIX}/simulations/${runId}/export`,
   comparisonExportUrl: (comparisonId: string) =>

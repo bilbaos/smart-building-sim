@@ -18,10 +18,11 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WF-1.1 | System modeluje bilans cieplny budynku z uwzglednieniem strat, wentylacji, zyskow slonecznych i bytowych. |
 | WF-1.2 | System modeluje ogrzewanie pompa ciepla o sprawnosci zaleznej od temperatury zewnetrznej, ogrzewanie miejskie (stala temperatura zima, bez poboru pradu) oraz chlodzenie klimatyzacja. |
 | WF-1.3 | System modeluje zasobnik cieplej wody ze stratyfikacja, tak by temperatura wyplywu odpowiadala rzeczywistemu zachowaniu przy kolejnych kapielach. |
-| WF-1.4 | System modeluje nieprzerywalne cykle AGD profilem fazowym oraz zaleznosci miedzy urzadzeniami (suszarka po pralce). |
+| WF-1.4 | System modeluje nieprzerywalne cykle AGD o stalej mocy wynikajacej z energii i czasu programu z etykiety energetycznej oraz zaleznosci miedzy urzadzeniami (suszarka po pralce). |
 | WF-1.5 | System modeluje odbiorniki przerywalne (samochod elektryczny, gniazdka) z terminem dostarczenia energii. |
 | WF-1.6 | System modeluje instalacje PV i magazyn energii, w tym oddanie nadwyzki do sieci. |
-| WF-1.7 | Konfiguracja budynku jest danymi, nie kodem - scenariusze sa opisane plikami YAML. |
+| WF-1.7 | Konfiguracja budynku jest danymi, nie kodem: budynek to typ, metraz, standard izolacji, liczba domownikow i urzadzenia z katalogu. Budynki wbudowane sa opisane plikami YAML, a uzytkownik tworzy wlasne w kreatorze. |
+| WF-1.8 | Urzadzenia sa opisane wylacznie danymi z etykiety energetycznej UE, karty produktu, certyfikatu Keymark albo karty katalogowej; uzytkownik moze dodac do katalogu wlasne urzadzenie przez formularz kategorii. Wielkosci spoza dokumentow sa stalymi modelu oznaczonymi jako szacunek. |
 
 ### WF-2. Otoczenie
 
@@ -73,6 +74,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WF-6.4 | Wyniki porownania sa prezentowane obok siebie wraz z panelem oszczednosci i wykresami zestawiajacymi oba przebiegi. |
 | WF-6.5 | Historia przebiegow i porownan jest dostepna z filtrowaniem, sortowaniem i eksportem. |
 | WF-6.6 | Aplikacja dziala takze bez WebSocket - stan przebiegu mozna odpytywac przez HTTP. |
+| WF-6.7 | Kreator budynku prowadzi w trzech krokach (dane budynku, urzadzenia z katalogu, podglad parametrow modelu) i blokuje zapis budynku, ktorego nie da sie zlozyc; zapisany budynek jest od razu dostepny w konfiguratorze przebiegu i oznaczony jako wlasny. |
 
 ## Wymagania niefunkcjonalne
 
@@ -85,7 +87,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WN-5 | **Wydajnosc.** Tygodniowe porownanie przelicza sie w kilkanascie sekund. | Planowanie w schemacie rolling horizon z przeliczeniem co godzine. |
 | WN-6 | **Rozdzielenie odpowiedzialnosci.** Silnik nie wie o optymalizacji, strategia nie wie o rozliczeniu. | Kontrakt `ControlStrategy` jako jedyny punkt styku. |
 | WN-7 | **Jakosc kodu.** Kod przechodzi analize statyczna i kontrole typow. | `ruff check`, `ruff format`, `mypy` na kodzie backendu; ESLint i `tsc --noEmit` na frontendzie. |
-| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 218 testow backendu (jednostkowe, integracyjne, API i WebSocket), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
+| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 265 testow backendu (jednostkowe, integracyjne, API i WebSocket), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
 | WN-9 | **Praca offline.** System dziala bez dostepu do sieci. | Generator pogody syntetycznej, baza SQLite. |
 | WN-10 | **Rozwoj bez migracji bazy.** Zmiana struktury raportu nie wymaga migracji. | Raporty i szeregi czasowe przechowywane jako dokumenty JSON obok kolumn skalarnych do listowania. |
 

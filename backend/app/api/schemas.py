@@ -11,6 +11,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.catalog.composer import BuildingFields, BuildingSpec, PreviewParameter
+from app.catalog.models import ID_PATTERN, DeviceCategory
 from app.metrics.report import RunReport
 from app.simulation.runner import SimulationMode, TickSample
 from app.tariff.models import DayType, PricePoint, Season
@@ -144,6 +146,49 @@ class ScenarioSummary(BaseModel):
     has_heat_pump: bool
     has_pv: bool
     has_battery: bool
+    # Budynek utworzony przez uzytkownika w kreatorze (a nie wbudowany).
+    custom: bool = False
+
+
+class CatalogDeviceView(BaseModel):
+    """Urzadzenie katalogu: identyfikacja, zrodlo danych i wartosci pol kategorii."""
+
+    id: str
+    category: DeviceCategory
+    name: str
+    eprel: str | None
+    source: str
+    built_in: bool
+    values: dict[str, float | int | str | None]
+
+
+class CatalogDeviceCreate(BaseModel):
+    """Nowe urzadzenie; bez ``id`` identyfikator powstaje z nazwy."""
+
+    category: DeviceCategory
+    name: str
+    id: str | None = None
+    eprel: str | None = None
+    source: str = ""
+    values: dict[str, float | int | str | None] = Field(default_factory=dict)
+
+
+class BuildingDraft(BuildingFields):
+    """Budynek z kreatora; bez ``id`` identyfikator powstaje z nazwy."""
+
+    id: str | None = Field(default=None, pattern=ID_PATTERN)
+
+
+class BuildingView(BaseModel):
+    spec: BuildingSpec
+    custom: bool
+
+
+class BuildingPreview(BaseModel):
+    """Wyliczone parametry budynku pokazywane przed zapisem."""
+
+    summary: ScenarioSummary
+    parameters: list[PreviewParameter]
 
 
 class StrategyView(BaseModel):

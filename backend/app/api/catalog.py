@@ -98,8 +98,11 @@ def _summarize_tariff(definition: TariffDefinition) -> TariffSummary:
 def list_scenarios(
     service: SimulationService = Depends(get_simulation_service),
 ) -> list[ScenarioSummary]:
-    """Scenariusze budynkow wczytane z katalogu ``data/scenarios``."""
-    return [_summarize_scenario(scenario) for scenario in service.scenarios()]
+    """Budynki wbudowane (``data/buildings``) i utworzone w kreatorze, jako scenariusze."""
+    return [
+        summarize_scenario(scenario, custom=service.is_custom(scenario.id))
+        for scenario in service.scenarios()
+    ]
 
 
 @scenarios_router.get("/{scenario_id}", response_model=ScenarioConfig)
@@ -114,7 +117,7 @@ def get_scenario(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
 
-def _summarize_scenario(scenario: ScenarioConfig) -> ScenarioSummary:
+def summarize_scenario(scenario: ScenarioConfig, *, custom: bool = False) -> ScenarioSummary:
     devices = scenario.devices
     return ScenarioSummary(
         id=scenario.id,
@@ -132,6 +135,7 @@ def _summarize_scenario(scenario: ScenarioConfig) -> ScenarioSummary:
         has_heat_pump=devices.heat_pump.enabled,
         has_pv=devices.pv.enabled,
         has_battery=devices.battery.enabled,
+        custom=custom,
     )
 
 

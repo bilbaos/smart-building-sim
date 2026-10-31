@@ -1,0 +1,32 @@
+id: default
+name: Dom jednorodzinny 140 m2
+description: >-
+  Trzyosobowe gospodarstwo domowe w domu o umiarkowanej izolacji, ogrzewane pompa
+  ciepla powietrze-woda, z zasobnikiem CWU, roletami sterowanymi automatycznie oraz
+  samochodem elektrycznym ladowanym w domu. Urzadzenia pochodza z katalogu i sa opisane
+  danymi z etykiet UE i kart katalogowych. Scenariusz referencyjny pracy dyplomowej.
+
+# Opis budynku dla kreatora (app/catalog/composer.py); urzadzenia to id z
+# data/catalog/devices.yaml. Przylacze 3 x 16 A = 11 kW.
+kind: house
+floor_area_m2: 140.0
+insulation: medium
+residents: 3
+grid_limit_kw: 11.0
+
+devices:
+  washing_machine: bosch-wgh24409pl
+  tumble_dryer: bosch-wrb247cxpl
+  dishwasher: bosch-sms6eci12e
+  refrigerator: samsung-rb38c7agws9
+  lighting: philips-hue-white-e27
+  heat_pump: panasonic-tcap-9
+  dhw_tank: galmet-sgws-maxi-250
+  air_conditioner: daikin-ftxm35r
+  wallbox: zaptec-go-2
+  electric_vehicle: vw-id3-pro-58
+  robot_vacuum: irobot-roomba-combo-j7
+  smart_plugs: generic-plugs-ebike
+
+settings:
+  lighting_sources: 25

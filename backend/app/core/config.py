@@ -49,8 +49,12 @@ class Settings(BaseSettings):
         return self.data_dir / "tariffs"
 
     @property
-    def scenarios_dir(self) -> Path:
-        return self.data_dir / "scenarios"
+    def catalog_path(self) -> Path:
+        return self.data_dir / "catalog" / "devices.yaml"
+
+    @property
+    def buildings_dir(self) -> Path:
+        return self.data_dir / "buildings"
 
     @property
     def cache_dir(self) -> Path:

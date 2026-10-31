@@ -121,6 +121,125 @@ export interface ScenarioSummary {
   has_heat_pump: boolean;
   has_pv: boolean;
   has_battery: boolean;
+  /** Budynek utworzony w kreatorze (a nie wbudowany). */
+  custom: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Katalog urzadzen i kreator budynku
+// ---------------------------------------------------------------------------
+
+/** Kategoria urzadzenia katalogu (rozni sie od kategorii urzadzen w symulacji). */
+export type CatalogCategory =
+  | 'washing_machine'
+  | 'tumble_dryer'
+  | 'dishwasher'
+  | 'refrigerator'
+  | 'lighting'
+  | 'heat_pump'
+  | 'dhw_tank'
+  | 'air_conditioner'
+  | 'wallbox'
+  | 'electric_vehicle'
+  | 'pv_module'
+  | 'battery'
+  | 'robot_vacuum'
+  | 'smart_plugs';
+
+export type CatalogValue = number | string | null;
+
+export interface CategoryOption {
+  value: string | number;
+  label: string;
+}
+
+export interface CategoryField {
+  key: string;
+  label: string;
+  unit: string;
+  source: string;
+  kind: 'number' | 'integer' | 'choice';
+  required: boolean;
+  default: number | string | null;
+  minimum: number | null;
+  minimum_exclusive: boolean;
+  maximum: number | null;
+  maximum_exclusive: boolean;
+  options: CategoryOption[];
+}
+
+export interface CategoryDescription {
+  category: CatalogCategory;
+  label: string;
+  document: string;
+  fields: CategoryField[];
+}
+
+export interface CatalogDevice {
+  id: string;
+  category: CatalogCategory;
+  name: string;
+  eprel: string | null;
+  source: string;
+  built_in: boolean;
+  values: Record<string, CatalogValue>;
+}
+
+export interface CatalogDeviceCreate {
+  category: CatalogCategory;
+  name: string;
+  id?: string;
+  eprel?: string | null;
+  source: string;
+  values: Record<string, CatalogValue>;
+}
+
+export type BuildingKind = 'house' | 'apartment';
+export type InsulationStandard = 'old' | 'medium' | 'new';
+
+export interface BuildingSettings {
+  washing_runs_per_week: number | null;
+  dishwasher_runs_per_week: number | null;
+  vacuum_runs_per_week: number | null;
+  lighting_sources: number | null;
+  pv_modules: number | null;
+  pv_tilt_deg: number;
+  pv_azimuth_deg: number;
+  ev_daily_km: number;
+}
+
+export interface BuildingDraft {
+  id?: string | null;
+  name: string;
+  description: string;
+  kind: BuildingKind;
+  floor_area_m2: number;
+  insulation: InsulationStandard;
+  residents: number;
+  grid_limit_kw: number | null;
+  devices: Partial<Record<CatalogCategory, string>>;
+  settings: BuildingSettings;
+}
+
+export interface BuildingSpec extends BuildingDraft {
+  id: string;
+}
+
+export interface BuildingView {
+  spec: BuildingSpec;
+  custom: boolean;
+}
+
+export interface PreviewParameter {
+  group: string;
+  label: string;
+  value: number | string;
+  unit: string;
+}
+
+export interface BuildingPreview {
+  summary: ScenarioSummary;
+  parameters: PreviewParameter[];
 }
 
 export interface StrategyView {

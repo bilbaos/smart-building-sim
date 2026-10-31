@@ -30,7 +30,8 @@ scenariusz + taryfa + ziarno losowe
 | Budynek | obwod RC (pojemnosc cieplna, wspolczynnik strat, wentylacja), zyski sloneczne i bytowe |
 | Ogrzewanie i chlodzenie | pompa ciepla o COP zaleznym od temperatury (ulamek sprawnosci Carnota), klimatyzacja o stalym EER |
 | Ciepla woda | zasobnik warstwowy (4 wezly), przeplyw tlokowy przy rozbiorze, straty postojowe |
-| AGD | profile fazowe cykli nieprzerywalnych, zaleznosci miedzy urzadzeniami (suszarka po pralce) |
+| AGD | cykle nieprzerywalne o energii i czasie programu z etykiety energetycznej, zaleznosci miedzy urzadzeniami (suszarka po pralce) |
+| Urzadzenia | katalog modeli rynkowych opisanych danymi z etykiet UE, EPREL, Keymark i kart katalogowych; wlasne urzadzenia dodawane formularzem |
 | Samochod i gniazdka | odbiorniki przerywalne z gwarancja dotrzymania terminu |
 | Generacja | instalacja PV (model sloneczny z azymutem i elewacja), magazyn energii |
 | Otoczenie | pogoda z Open-Meteo lub generator syntetyczny, model obecnosci i rozbioru cieplej wody |
@@ -120,15 +121,21 @@ i jest w pelni powtarzalny.
 
 ## Dane wejsciowe
 
-Scenariusze (`backend/data/scenarios/`):
+Budynki wbudowane (`backend/data/buildings/`):
 
 | Plik | Opis |
 | --- | --- |
-| `default.yaml` | Dom jednorodzinny 140 m2, pompa ciepla, zasobnik CWU 250 l, wallbox |
-| `apartment.yaml` | Mieszkanie 62 m2 z ogrzewaniem miejskim |
-| `house_pv.yaml` | Dom 140 m2 z instalacja PV i magazynem energii |
+| `default.yaml` | Dom jednorodzinny 140 m2, 3 osoby, pompa ciepla, zasobnik CWU 250 l, wallbox i samochod |
+| `apartment.yaml` | Mieszkanie 62 m2, 2 osoby, ogrzewanie miejskie, elektryczny podgrzewacz CWU |
+| `house_pv.yaml` | Dom 140 m2 jak wyzej, z instalacja PV 6 kWp i magazynem energii |
 
-Wszystkie scenariusze leza we Wroclawiu (51,108 N, 17,039 E, strefa `Europe/Warsaw`) i sa
+Budynek jest opisany typem, metrazem, standardem izolacji, liczba domownikow i
+urzadzeniami z katalogu (`backend/data/catalog/devices.yaml`). Wlasne budynki i urzadzenia
+tworzy sie w interfejsie (strony "Moje budynki" i "Katalog urzadzen") - trafiaja do bazy i sa
+od razu dostepne w konfiguratorze. Sposob skladania budynku opisuje
+[docs/modele.md](docs/modele.md#kreator-budynku).
+
+Wszystkie budynki leza we Wroclawiu (51,108 N, 17,039 E, strefa `Europe/Warsaw`) i sa
 rozliczane w jednej taryfie: TAURON G13s "Tanie Godziny" (`backend/data/tariffs/tauron_g13s.json`).
 
 Ceny energii i stawki dystrybucyjne (brutto) pochodza z materialu TAURON "Tanie godziny -
@@ -139,7 +146,7 @@ Cena odsprzedazy energii z PV (0,35 zl/kWh) jest stalym przyblizeniem net-billin
 
 ```bash
 cd backend
-python -m pytest              # 218 testow
+python -m pytest              # 265 testow
 python -m ruff check .
 python -m mypy app scripts
 
@@ -166,22 +173,24 @@ npm run test:e2e              # scenariusze end-to-end (Playwright)
 backend/
   app/
     api/          endpointy REST i schematy odpowiedzi
+    catalog/      katalog urzadzen z danych certyfikatow i skladanie budynku w scenariusz
     control/      strategie sterowania (baseline, regulowa) i narzedzia planowania
     core/         konfiguracja czytana ze zmiennych srodowiskowych SBS_*
     metrics/      raport przebiegu, porownanie, metryki komfortu, eksport CSV
     services/     warstwa orkiestracji przebiegow wsadowych i na zywo
     simulation/   silnik, urzadzenia, modele termiczne, otoczenie (pogoda, obecnosc)
-    storage/      historia przebiegow w SQLite
+    storage/      historia przebiegow, urzadzenia i budynki uzytkownika w SQLite
     tariff/       definicje taryf, kalendarz swiat, krzywe cen
     ws/           kanal telemetrii WebSocket
-  data/           scenariusze, taryfy, baza SQLite, cache pogody
+  data/           katalog urzadzen, budynki, taryfy, baza SQLite, cache pogody
   scripts/        narzedzia wiersza polecen
   tests/          testy jednostkowe, integracyjne i API
 frontend/
   src/
     api/          klient HTTP i typy odpowiadajace modelom backendu
     components/   kafelki urzadzen, rzut mieszkania, panel sterowania, wykresy
-    pages/        konfigurator, pulpit na zywo, porownanie, historia
+    lib/          logika formularza urzadzenia i kreatora budynku
+    pages/        konfigurator, pulpit na zywo, porownanie, historia, budynki, katalog
     store/        stan przebiegu na zywo (Zustand)
   tests/          testy jednostkowe (Vitest)
   e2e/            scenariusze Playwright

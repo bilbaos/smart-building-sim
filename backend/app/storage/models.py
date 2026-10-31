@@ -72,3 +72,30 @@ class ComparisonRecord(SQLModel, table=True):
 
     #: Pelny ``ComparisonReport`` w postaci JSON.
     report_json: str = ""
+
+
+class CatalogDeviceRecord(SQLModel, table=True):
+    """Urzadzenie dodane do katalogu przez uzytkownika."""
+
+    __tablename__ = "catalog_devices"
+
+    id: str = Field(primary_key=True)
+    created_at: datetime = Field(default_factory=datetime.now, index=True)
+    category: str = Field(index=True)
+    name: str = ""
+
+    #: Pelne dane urzadzenia (model kategorii z ``app.catalog.models``) w postaci JSON.
+    data_json: str = ""
+
+
+class BuildingRecord(SQLModel, table=True):
+    """Budynek utworzony w kreatorze."""
+
+    __tablename__ = "buildings"
+
+    id: str = Field(primary_key=True)
+    created_at: datetime = Field(default_factory=datetime.now, index=True)
+    name: str = ""
+
+    #: ``BuildingSpec`` w postaci JSON.
+    spec_json: str = ""

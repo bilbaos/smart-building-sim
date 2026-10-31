@@ -17,8 +17,11 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 | Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 33 |
 | Planer regulowy: terminy urzadzen zaleznych, okna ladowania | `backend/tests/test_rule_based.py` | 2 |
 | Plan magazynu energii: PV latem, arbitraz zima, straty, moc przylacza | `backend/tests/test_battery_plan.py` | 14 |
-| **Backend razem** | | **218** |
+| Katalog i kreator: przeliczenia danych certyfikatow, opis kategorii, skladanie budynku, endpointy katalogu i budynkow | `backend/tests/test_catalog.py` | 47 |
+| **Backend razem** | | **265** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
+| Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania | `frontend/tests/catalogForm.test.ts` | 9 |
+| Kreator budynku: urzadzenia wymagane i niedozwolone, zmiana typu, walidacja krokow | `frontend/tests/buildingWizard.test.ts` | 16 |
 | Sklep stanu przebiegu na zywo | `frontend/tests/store.test.ts` | 5 |
 | Kafelek urzadzenia | `frontend/tests/DeviceTile.test.tsx` | 6 |
 | Sciezka uzytkownika end-to-end | `frontend/e2e/comparison.spec.ts` | 3 |
@@ -137,12 +140,36 @@ zmiany tempa, komunikat bledu dla nieznanego typu wiadomosci oraz zamkniecie kod
 nieistniejacego przebiegu. Sprawdzane jest rowniez, ze ten sam wniosek uruchomiony wsadowo i
 na zywo opisuje identyczne okno czasu.
 
+## Poziom 5a: katalog i kreator budynku
+
+Budynek skladany z katalogu musi dawac te same wejscia silnika co dane, z ktorych
+pochodzi - inaczej zmiana zrodla konfiguracji zmienilaby wynik porownania. Sprawdzane sa:
+
+- **przeliczenia danych certyfikatow** - energia cyklu z etykiety (na 100 cykli), `eta`
+  dopasowane do COP z karty T-CAP (0,436 +/- 0,003), straty zasobnika `S / 45 K`, stala moc
+  lodowki, energia sesji ladowania z przebiegu i zuzycia (10,2 kWh), moc minimalna wallboxa
+  (4,14 kW), czas ladowania robota proporcjonalny do czasu sprzatania,
+- **opis kategorii** - kazde pole modelu ma etykiete, jednostke, zrodlo i zakres w opisie
+  dla formularza, a opis zgadza sie z polami modelu,
+- **odtworzenie budynkow referencyjnych** - standard sredni daje dokladnie UA, wentylacje,
+  pojemnosc i okna poprzednich scenariuszy; standard stary ma wieksze straty niz sredni, a
+  nowy mniejsze; liczba domownikow zmienia ciepla wode, obciazenie bytowe i liczbe cykli,
+- **reguly skladania** - brak urzadzenia wymaganego, kategoria niedozwolona dla typu,
+  zasobnik o niewlasciwym rodzaju grzania, magazyn bez PV, PV bez liczby modulow, wallbox
+  bez samochodu, suszarka bez pralki i nieznane urzadzenie koncza sie bledem z opisem,
+- **API** - dodanie i usuniecie urzadzenia, ochrona urzadzen wbudowanych (403) i uzywanych
+  przez budynek (409), konflikt identyfikatora (409), niepoprawne wartosci (422), podglad
+  budynku, budynek uzytkownika rowny wbudowanemu o tych samych danych oraz usuwanie budynku.
+
 ## Poziom 6: interfejs
 
 Testy jednostkowe obejmuja formatowanie wartosci w konwencji polskiej (przecinek dziesietny,
 separator tysiecy, jednostki), zachowanie sklepu stanu przebiegu na zywo (rozbior ramki
-`hello`, akumulacja probek, ograniczenie bufora cyklicznego, obsluga ramki bledu) oraz
-kafelek urzadzenia (ikona, stan, moc, pasek postepu, terminy, wybor pol szczegolowych).
+`hello`, akumulacja probek, ograniczenie bufora cyklicznego, obsluga ramki bledu),
+kafelek urzadzenia (ikona, stan, moc, pasek postepu, terminy, wybor pol szczegolowych),
+formularz urzadzenia budowany z opisu kategorii (zakresy, przecinek dziesietny, pola
+calkowite i wyboru) oraz logike kreatora budynku (urzadzenia wymagane i niedozwolone dla
+typu, zmiana typu budynku, walidacja krokow).
 
 Scenariusze end-to-end (Playwright) przechodza sciezke uzytkownika na **stubowanym API**:
 konfigurator pokazuje dane scenariusza i krzywa cen, utworzenie porownania prowadzi do

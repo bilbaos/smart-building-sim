@@ -54,9 +54,18 @@ noc jest mniej efektywne niz w cieplejsze popoludnie, wiec tania energia nie zaw
 tani cieplo. Granice `COP_min` i `COP_max` chronia model przed wartosciami spoza zakresu
 pracy urzadzenia (bardzo maly lub bardzo duzy przyrost temperatury).
 
-Dla pompy Panasonic T-CAP ze scenariusza `eta` dopasowano metoda najmniejszych kwadratow do
-COP z karty katalogowej: 0,436 przy zasilaniu 35 C (blad modelu wzgledem karty 3-7%) i 0,424
-przy 55 C (do 9%). Ten sam wspolczynnik sluzy ladowaniu zasobnika CWU.
+`eta` nie jest podawane recznie: kreator budynku dopasowuje je metoda najmniejszych kwadratow
+do punktow COP z karty pompy (EN 14511, zasilanie W35), ktore sa polami urzadzenia w
+katalogu (`catalog/converters.py`, `fit_carnot_efficiency`):
+
+```
+eta = sum(COP_i * COP_C,i) / sum(COP_C,i^2),   COP_C,i = T_zas / max(T_zas - T_zewn,i, 5 K)
+```
+
+Dla pompy Panasonic T-CAP z punktow A7/A2/A-7 wychodzi 0,435, a z dodatkowym punktem A-15
+0,434 (blad modelu wzgledem karty 3-7%). Ten sam wspolczynnik sluzy ladowaniu zasobnika CWU.
+Granice COP sa stalymi modelu `[szac.]` - 1,0 i 8,0 - i obejmuja z zapasem punkty kart
+wszystkich pomp powietrze-woda.
 
 Moc sprezarki jest ograniczona **krzywa mocy** `capacity_curve` (maksymalna moc grzewcza
 w funkcji temperatury zewnetrznej, interpolowana liniowo, poza zakresem punktow wartosc
@@ -113,11 +122,12 @@ hybrydowy mierzy pobor na przylaczu i nie przekracza go.
 
 ## Urzadzenia: odpowiedniki rynkowe
 
-Parametry urzadzen w scenariuszach odpowiadaja konkretnym modelom dostepnym w Polsce.
-Wartosci deklarowane pochodza z europejskiej bazy etykiet energetycznych EPREL
-(`https://eprel.ec.europa.eu/qr/<numer rejestracji>`) i kart katalogowych producentow.
-Tam, gdzie producent danej wielkosci nie publikuje, przyjeto szacunek inzynierski - w plikach
-YAML oznaczony `[szac.]`.
+Urzadzenia budynkow pochodza z katalogu (`backend/data/catalog/devices.yaml` oraz urzadzenia
+dodane przez uzytkownika). Kazde urzadzenie jest opisane **wylacznie danymi z dokumentow**:
+etykiety energetycznej UE i karty produktu z bazy EPREL
+(`https://eprel.ec.europa.eu/qr/<numer rejestracji>`), certyfikatu Keymark albo karty
+katalogowej producenta. Wielkosci, ktorych dokumenty nie podaja, sa stalymi modelu dla danej
+kategorii (tabela ponizej, oznaczenie `[szac.]`). Wbudowany katalog zawiera modele z tabeli:
 
 | Urzadzenie | Model | Parametry ze zrodla | Zrodlo |
 | --- | --- | --- | --- |
@@ -129,23 +139,101 @@ YAML oznaczony `[szac.]`.
 | Zasobnik CWU | Galmet SGW(S) Maxi 250, A | straty postojowe 46 W przy 45 K (1,02 W/K), 243 l | EPREL 2715977 |
 | Klimatyzator | Daikin Perfera FTXM35R / RXM35R5V1B9, A+++ | Pdesignc 3,4 kW, SEER 8,7 | EPREL 1179263 |
 | Lodowka | Samsung RB38C7AGWS9, 387 l, A | 87 kWh/rok (srednio 9,9 W) | EPREL 2101763 |
-| Wallbox i samochod | Zaptec Go 2 (11 kW) + Volkswagen ID.3 (58 kWh netto, AC 11 kW) | prad minimalny 6 A (IEC 61851-1) = 4,14 kW przy trzech fazach; sprawnosc ladowania 93,5% | IEC 61851-1; pomiary ADAC |
+| Wallbox i samochod | Zaptec Go 2 (do 22 kW, 3 fazy) + Volkswagen ID.3 (58 kWh netto, AC 11 kW, 15,9 kWh/100 km) | prad minimalny 6 A (IEC 61851-1) = 4,14 kW przy trzech fazach; czuwanie 2,5 W | karta Zaptec; IEC 61851-1; EV Database |
 | Instalacja PV | 14 x Jinko Tiger Neo JKM430N-54HL4R-V (6,02 kWp), Fronius Symo GEN24 6.0 Plus | 1090,0 kWh/kWp/rok dla Wroclawia, 35 st., poludnie (PR ~0,80) | PVGIS-SARAH3 2005-2023 |
 | Magazyn energii | BYD Battery-Box Premium HVS 10.2 | 10,24 kWh; moc 6 kW (limit falownika); sam akumulator >= 0,96 sprawnosci cyklu; system AC-AC ~0,90 (szacunek z iloczynu sprawnosci) | karta BYD; HTW Berlin, Stromspeicher-Inspektion 2025 |
 
-Szacunkami pozostaja: podzial cykli AGD na fazy (sumy energii i czasy zgadzaja sie z EPREL
-z dokladnoscia 0,1%), moc minimalna modulacji pompy ciepla (5,4 kW, z danych dla obciazenia
-czesciowego certyfikatu Keymark), granice COP, moc ladowania zasobnika CWU, pobor stacji
-dokujacej odkurzacza, profil sprezarki lodowki (srednia jest z EPREL), oswietlenie (25
-zarowek Philips Hue), silniki rolet, inteligentne gniazdka i tlo `always_on_kw`.
+Podgrzewacz elektryczny CWU 150 l i inteligentne gniazdka nie maja dobranego modelu
+rynkowego - ich parametry sa typowe i w katalogu oznaczone `[szac.]`. Szacunkami w polach
+katalogu pozostaja tez: moc ladowania zasobnika Galmet z pompy (3 kW), pobor stacji
+dokujacej odkurzacza (3 W), PSB klimatyzatora (10 W) oraz moc i czuwanie zarowek Philips Hue
+(8,8 W i 0,4 W) - opis zrodla kazdego urzadzenia mowi, ktore wartosci wymagaja potwierdzenia.
 
-Dzienne zapotrzebowanie samochodu wynika ze sredniego przebiegu 37 km/dobe (GUS, "Zuzycie
-energii w gospodarstwach domowych w 2018", 13 426 km/rok; cytowane wtornie - do pracy warto
-dotrzec do oryginalu) i zuzycia 0,159 kWh/km (EV Database, zuzycie rzeczywiste po stronie
-akumulatora): 41,2 kWh/tydzien rozlozone na srednio 4,25 sesji ladowania w dni robocze.
-Sprawnosc ladowania jest w modelu stala (93,5% przy 11 kW wg ADAC); przy ladowaniu moca
-minimalna 4,1 kW ADAC mierzyl straty 8-13%, wiec ograniczanie mocy przez uklad zarzadzania
-moca jest w modelu nieco zbyt korzystne.
+### Pola certyfikatu wedlug kategorii
+
+Kazda kategoria to osobny model Pydantic (`backend/app/catalog/models.py`). Pole ma etykiete,
+jednostke, zrodlo i zakres; `GET /api/catalog/categories` udostepnia ten sam opis, z ktorego
+frontend buduje formularz, wiec walidacja i formularz korzystaja z jednych zakresow.
+
+| Kategoria (dokument) | Pola | Przeliczenie na model silnika |
+| --- | --- | --- |
+| Pralka, suszarka, zmywarka (etykieta UE 2019/2014, 2023/2534, 2019/2017) | energia na 100 cykli programu eco [kWh], czas programu [min], czuwanie i opozniony start [W] | jedna faza o stalej mocy `E_cyklu / t_programu` |
+| Lodowka (etykieta UE 2019/2016) | roczne zuzycie [kWh/rok] | stala moc srednia `E_rok / 8760 h` |
+| Oswietlenie (etykieta UE 2019/2015) | moc zrodla [W], czuwanie sieciowe [W] | moc i czuwanie x liczba zrodel z kreatora |
+| Pompa ciepla (karta 811/2013, Keymark) | moc i COP w A7/W35, A2/W35, A-7/W35, opcjonalnie A-15/W35; SCOP; minimalna moc; Psup; PSB | krzywa mocy z punktow (brak mocy w punkcie = moc z cieplejszego punktu), `eta` z najmniejszych kwadratow |
+| Zasobnik / podgrzewacz CWU (karta 812/2013) | pojemnosc [l], straty postojowe S [W], moc grzalki lub ladowania [kW], rodzaj grzania | straty `S / 45 K` [W/K]; nastawy zalezne od rodzaju grzania |
+| Klimatyzator (etykieta UE 626/2011) | Pdesignc [kW], SEER, PSB [W] | SEER jako sprawnosc chlodzenia (EPREL nie podaje EER w punkcie znamionowym) |
+| Wallbox (karta katalogowa) | moc maksymalna [kW], liczba faz, prad minimalny [A], czuwanie [W] | moc minimalna `fazy x 230 V x I_min`; czuwanie dolicza sie do tla budynku |
+| Samochod elektryczny (dane WLTP) | akumulator netto [kWh], zuzycie [kWh/100 km], moc ladowania AC [kW] | moc ladowania `min(wallbox, auto)`; energia sesji z przebiegu (nizej) |
+| Modul PV (karta katalogowa) | moc modulu [Wp] | moc instalacji = liczba modulow x moc |
+| Magazyn energii (karta katalogowa) | pojemnosc uzytkowa, moc ladowania i rozladowania, sprawnosc cyklu [%], minimalny SoC [%] | wprost |
+| Robot sprzatajacy (karta katalogowa) | energia akumulatora [Wh], czas sprzatania i ladowania [min], czuwanie stacji [W] | sprzatanie z akumulatora (pobor stacji), potem ladowanie `E_aku / 0,85`; krotsze sprzatanie skraca ladowanie proporcjonalnie |
+| Ladowarka akumulatorowa / gniazdka (karta katalogowa) | energia akumulatora [Wh], moc ladowarki [W] | odbiornik przerywalny |
+
+SCOP pompy ciepla jest przechowywany i pokazywany, ale model nie korzysta z niego wprost -
+odtwarza charakterystyke z punktow EN 14511.
+
+### Stale modelu
+
+| Stala | Wartosc | Uwagi |
+| --- | --- | --- |
+| Udzial ciepla oddawanego do pomieszczenia | pralka 0,7, suszarka 0,85, zmywarka 0,75, robot 0,9, gniazdka 0,1, wallbox 0 | `[szac.]`; razem z pokojem i ikona przypisane do kategorii |
+| Temperatura zasilania ogrzewania | 35 C | punkty EN 14511 sa podawane przy W35 (ogrzewanie podlogowe) |
+| Granice COP | 1,0 - 8,0 | `[szac.]` |
+| Granica sezonu grzewczego i chlodniczego | 17 C i 15 C | srednia biezaca temperatura zewnetrzna |
+| Nastawy CWU przy pompie ciepla | 55 C, maks. 62, podbicie 60, obnizenie 50, zasilanie 60 C | `[szac.]`; przy 50 C wieczorny szczyt rozbioru obnizal wyplyw ponizej 42 C |
+| Nastawy CWU przy grzalce | 60 C, maks. 70, podbicie 65, obnizenie 55 | `[szac.]` |
+| PR instalacji PV | 0,80 | PVGIS-SARAH3 dla Wroclawia (35 st., poludnie, straty 14%) |
+| Sprawnosc ladowania EV | 0,92 | `[szac.]`; ADAC zmierzyl 93,5% dla ID.3 przy 11 kW i straty 8-13% przy 4,1 kW |
+| Sprawnosc ladowarki robota i gniazdek | 0,85 i 0,88 | `[szac.]` |
+| Poczatkowy SoC: auto, gniazdka, magazyn | 0,45, 0,3, 0,30 | `[szac.]` |
+
+## Kreator budynku
+
+Budynek opisuje `BuildingSpec` (`backend/app/catalog/composer.py`): typ (dom albo
+mieszkanie), metraz, standard izolacji, liczba domownikow, moc przylacza i urzadzenia z
+katalogu - najwyzej jedno w kazdej kategorii. `compose_scenario()` sklada z niego
+`ScenarioConfig`, na ktorym pracuje niezmieniony silnik. Wbudowane budynki
+(`backend/data/buildings/*.yaml`) sa zbudowane tym samym mechanizmem co budynki uzytkownika.
+
+**Wielkosci cieplne** rosna liniowo z metrazem. Wspolczynniki standardu sredniego wyliczono
+z budynkow referencyjnych, wiec kreator odtwarza je dokladnie:
+
+| Typ | UA | Wentylacja | Pojemnosc | Okna | Referencja |
+| --- | --- | --- | --- | --- | --- |
+| Dom | 1,571 W/(m2 K) | 0,357 W/(m2 K) | 0,0857 kWh/(m2 K) | 0,157 m2/m2 | 140 m2: 0,22 / 0,05 kW/K, 12 kWh/K, 22 m2 |
+| Mieszkanie | 1,452 W/(m2 K) | 0,484 W/(m2 K) | 0,105 kWh/(m2 K) | 0,145 m2/m2 | 62 m2: 0,09 / 0,03 kW/K, 6,5 kWh/K, 9 m2 |
+
+Standard stary mnozy UA przez 1,35, a wentylacje przez 1,25; nowy odpowiednio przez 0,72 i
+0,85 `[szac.]`. Pojemnosc cieplna nie zalezy od standardu. Nastawy, pasmo komfortu, okna
+(azymut, g) i rytm dnia domownikow sa stalymi typu budynku, przeniesionymi z poprzednich
+scenariuszy.
+
+**Ogrzewanie.** Dom wymaga pompy ciepla i zasobnika CWU grzanego pompa. Mieszkanie ma
+ogrzewanie miejskie i elektryczny podgrzewacz; moc grzejnikow to obciazenie projektowe
+`(UA + wentylacja) x (21,5 - (-18)) C` z zapasem 1,7 `[szac.]` (8,1 kW dla 62 m2). PV i
+magazyn sa dostepne tylko w domu, magazyn wymaga PV, a wallbox i samochod wybiera sie razem.
+Niespelnienie ktoregokolwiek warunku konczy sie bledem z opisem, a nie cichym pominieciem.
+
+**Domownicy** (`n` - liczba osob, wszystkie wzory `[szac.]`, dobrane tak, zeby odtworzyc dom
+3-osobowy i mieszkanie 2-osobowe):
+
+| Wielkosc | Wzor |
+| --- | --- |
+| Ciepla woda | 53 l/os./dobe |
+| Tlo (router, RTV w czuwaniu) | 0,0525 + 0,015 n kW, plus czuwanie wallboxa |
+| Aktywnosc domownikow | 0,10 + 0,04 n kW |
+| Gotowanie | 1,0 + 0,2 n kW |
+| Cykle w tygodniu (domyslnie) | pralka 1 + n, zmywarka 2 + n, robot 3 (dom) lub 2 (mieszkanie) |
+| Czas sprzatania | 0,73 min/m2, najwyzej czas pracy akumulatora |
+
+**Samochod.** Dzienne zapotrzebowanie wynika z przebiegu (domyslnie 37 km/dobe wg GUS,
+"Zuzycie energii w gospodarstwach domowych w 2018", 13 426 km/rok; cytowane wtornie - do
+pracy warto dotrzec do oryginalu) i zuzycia z katalogu. Dla ID.3 (15,9 kWh/100 km, EV
+Database - zuzycie rzeczywiste po stronie akumulatora) to 41,2 kWh/tydzien rozlozone na
+srednio 5 x 0,85 = 4,25 sesji w dni robocze, czyli 9,7 kWh. Generator zgloszen mnozy energie
+przez U(0,75; 1,15), wiec wartosc nominalna to 9,7 / 0,95 = 10,2 kWh. Gniazdka doladowuja co
+wieczor polowe pojemnosci akumulatorow `[szac.]`.
 
 Pompa 9 kW jest dobrana do budynku tak jak w praktyce: obciazenie projektowe przy -20 C
 wynosi `UA * (21 - (-20)) = 0,27 * 41 = 11,1 kW`, wiec w najzimniejsze dni brakujace ~2 kW

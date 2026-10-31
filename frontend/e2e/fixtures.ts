@@ -188,6 +188,7 @@ export async function stubBackend(page: Page): Promise<void> {
         has_heat_pump: true,
         has_pv: false,
         has_battery: false,
+        custom: false,
       },
     ]),
   );

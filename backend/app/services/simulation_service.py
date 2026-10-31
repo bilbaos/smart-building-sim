@@ -25,6 +25,7 @@ from app.control.registry import BASELINE, OPTIMIZED, build_strategy
 from app.core.config import Settings, get_settings
 from app.metrics.comparison import ComparisonReport, build_comparison
 from app.metrics.report import RunReport, build_report
+from app.services.catalog_service import CatalogService
 from app.simulation.devices.base import Command
 from app.simulation.environment.events import RequestPlan, generate_request_plan
 from app.simulation.environment.occupancy import OccupancyModel
@@ -37,7 +38,7 @@ from app.simulation.runner import (
     SimulationRunner,
     TickSample,
 )
-from app.simulation.scenario import ScenarioConfig, load_scenarios
+from app.simulation.scenario import ScenarioConfig
 from app.storage.repository import SimulationRepository
 from app.tariff.registry import TARIFF_ID, TariffRegistry, get_tariff_registry
 
@@ -127,27 +128,34 @@ class SimulationService:
         settings: Settings | None = None,
         tariffs: TariffRegistry | None = None,
         repository: SimulationRepository | None = None,
+        catalog: CatalogService | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.tariffs = tariffs or get_tariff_registry()
         self.repository = repository or SimulationRepository()
-        self._scenarios: dict[str, ScenarioConfig] = load_scenarios(self.settings.scenarios_dir)
+        # Scenariusze sa skladane z budynkow wbudowanych i zapisanych przez uzytkownika.
+        self.catalog = catalog or CatalogService(self.settings)
         self._live: dict[str, LiveRun] = {}
 
     # ------------------------------------------------------------------
     # Scenariusze
     # ------------------------------------------------------------------
     def reload_scenarios(self) -> None:
-        self._scenarios = load_scenarios(self.settings.scenarios_dir)
+        self.catalog.reload()
 
     def scenarios(self) -> list[ScenarioConfig]:
-        return [self._scenarios[key] for key in sorted(self._scenarios)]
+        scenarios = self.catalog.scenarios()
+        return [scenarios[key] for key in sorted(scenarios)]
+
+    def is_custom(self, scenario_id: str) -> bool:
+        return self.catalog.is_custom(scenario_id)
 
     def scenario(self, scenario_id: str) -> ScenarioConfig:
+        scenarios = self.catalog.scenarios()
         try:
-            return self._scenarios[scenario_id]
+            return scenarios[scenario_id]
         except KeyError as exc:
-            available = ", ".join(sorted(self._scenarios)) or "(brak)"
+            available = ", ".join(sorted(scenarios)) or "(brak)"
             raise ScenarioNotFoundError(
                 f"Nie znaleziono scenariusza {scenario_id!r}. Dostepne: {available}"
             ) from exc

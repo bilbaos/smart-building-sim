@@ -13,11 +13,12 @@ przebiegi moga wspoldzielic identyczne dane wejsciowe i roznic sie wylacznie str
    HTTP / WS  --->   |  api/ (FastAPI)  ws/ (telemetria)    |
                     +------------------+-------------------+
                                        |
-                    +------------------v-------------------+
-                    |  services/SimulationService          |   orkiestracja:
-                    |  build_shared_inputs, build_runner   |   wspolne wejscia,
-                    |  run_batch, compare, start_live      |   przebiegi live
-                    +------------------+-------------------+
+                    +------------------v-------------------+      +----------------------+
+                    |  services/SimulationService          |<-----| catalog/ +           |
+                    |  build_shared_inputs, build_runner   |      | CatalogService:      |
+                    |  run_batch, compare, start_live      |      | urzadzenia z kart,   |
+                    +------------------+-------------------+      | kreator budynku      |
+                                                                  +----------------------+
                                        |
         +------------------------------+------------------------------+
         |                              |                              |
@@ -93,17 +94,35 @@ ograniczenia twarde. Dodatkowo raport generuje uwagi tekstowe (np. o roznicy zuz
 energii wynikajacej z cyklu niezakonczonego na koncu horyzontu), zeby liczba oszczednosci
 nie byla interpretowana w oderwaniu od kontekstu.
 
+### `catalog/` - katalog urzadzen i kreator budynku
+
+Silnik pracuje na `ScenarioConfig`, ale scenariusz nie jest juz pisany recznie: powstaje z
+opisu budynku i urzadzen z katalogu. Warstwa ma trzy czesci:
+
+| Modul | Rola |
+| --- | --- |
+| `models.py` | Kategorie urzadzen jako modele Pydantic z polami certyfikatu (etykieta, jednostka, zrodlo, zakres) oraz opis pol dla formularza. |
+| `converters.py` | Przeliczenie danych z dokumentow na konfiguracje urzadzen silnika i stale modelu, ktorych dokumenty nie podaja. |
+| `composer.py` | `BuildingSpec` i `compose_scenario()`: parametry cieplne z metrazu i standardu izolacji, ogrzewanie wedlug typu budynku, domownicy, reguly zgloszen; sprawdzenie, czy dobor urzadzen ma sens. |
+
+Wbudowane urzadzenia i budynki sa plikami YAML (`data/catalog/devices.yaml`,
+`data/buildings/*.yaml`), a dodane przez uzytkownika - rekordami w bazie.
+`CatalogService` laczy oba zrodla i sklada scenariusze; budynek zapisany w kreatorze jest
+od razu dostepny dla `SimulationService`. Rekord bazy, ktorego nie da sie wczytac (np. po
+zmianie katalogu), jest pomijany z ostrzezeniem w logu zamiast blokowac start aplikacji.
+
 ### `services/` - orkiestracja
 
 `SimulationService` buduje **wspolne dane wejsciowe** (`build_shared_inputs`) i wstrzykuje
 je do obu przebiegow, prowadzi przebiegi wsadowe (`run_batch`, `compare`) oraz na zywo
 (`start_live`, `stop_live`, `set_speed`, `send_command`). Przebiegi na zywo to zadania
 asynchroniczne, ktorych stan zyje w instancji serwisu - dlatego serwis jest pojedynczy na
-caly czas dzialania aplikacji.
+caly czas dzialania aplikacji. Scenariusze pobiera z `CatalogService`.
 
 ### `storage/` - historia
 
-Kolumny skalarne (koszt, cena srednia, moc szczytowa, ocena komfortu) sluza do listowania
+Baza przechowuje historie przebiegow i porownan oraz urzadzenia i budynki uzytkownika
+(tabele `catalog_devices` i `buildings`; dane jako dokument JSON). Kolumny skalarne (koszt, cena srednia, moc szczytowa, ocena komfortu) sluza do listowania
 i sortowania w interfejsie, a pelne raporty i szeregi czasowe sa zapisywane jako dokumenty
 JSON. Uklad pozwala rozwijac strukture raportu bez migracji bazy - w projekcie badawczym
 zestaw wskaznikow jeszcze ewoluuje. Schemat tworzy sie leniwie przy pierwszym uzyciu
@@ -117,6 +136,8 @@ sesji, wiec skrypty offline nie wymagaja osobnej inicjalizacji.
 | Pulpit | przebieg na zywo lub raport zakonczonego przebiegu: rzut mieszkania z kafelkami urzadzen, wykresy mocy i temperatur, panel sterowania recznego |
 | Porownanie | panel oszczednosci, wykresy zestawiajace oba przebiegi, raporty obok siebie, eksport CSV |
 | Historia | zapisane porownania i przebiegi z filtrowaniem i sortowaniem |
+| Moje budynki | lista budynkow i kreator w trzech krokach: dane budynku, urzadzenia z katalogu, podglad wyliczonych parametrow i zapis |
+| Katalog urzadzen | urzadzenia wedlug kategorii ze zrodlem danych i formularz dodania urzadzenia budowany z opisu pol kategorii |
 
 Stan przebiegu na zywo trzyma sklep Zustand z buforem cyklicznym ostatnich 720 probek -
 dluga sesja nie moze zajac dowolnej ilosci pamieci przegladarki.

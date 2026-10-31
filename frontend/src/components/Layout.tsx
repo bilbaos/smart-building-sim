@@ -9,6 +9,8 @@ const NAV_ITEMS = [
   { to: '/dashboard', label: 'Podglad na zywo', end: false },
   { to: '/comparison', label: 'Porownanie', end: false },
   { to: '/history', label: 'Historia', end: false },
+  { to: '/buildings', label: 'Moje budynki', end: false },
+  { to: '/devices', label: 'Katalog urzadzen', end: false },
 ];
 
 export function Layout() {

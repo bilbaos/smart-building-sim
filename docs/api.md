@@ -8,12 +8,42 @@ dostepna pod `/docs`, a schemat pod `/openapi.json`. Sprawdzenie stanu aplikacji
 
 | Metoda i sciezka | Odpowiedz |
 | --- | --- |
-| `GET /api/scenarios` | Lista `ScenarioSummary`: powierzchnia, liczba domownikow, moc umowna, pasmo komfortu, liczba urzadzen, obecnosc pompy ciepla, PV i magazynu. |
+| `GET /api/scenarios` | Lista `ScenarioSummary`: powierzchnia, liczba domownikow, moc umowna, pasmo komfortu, liczba urzadzen, obecnosc pompy ciepla, PV i magazynu oraz flaga `custom` (budynek utworzony w kreatorze). Obejmuje budynki wbudowane i budynki uzytkownika. |
 | `GET /api/scenarios/{scenario_id}` | Pelna konfiguracja scenariusza (`ScenarioConfig`) z parametrami budynku i wszystkich urzadzen. |
 | `GET /api/tariffs` | Lista `TariffSummary` (jedna pozycja - `tauron_g13s`, jedyna taryfa symulatora): nazwa, waluta, emisyjnosc, cena odsprzedazy, suma oplat stalych. |
 | `GET /api/tariffs/{tariff_id}` | Pelna definicja taryfy: cztery zestawy 24 stawek godzinowych, harmonogram stref, stawki dystrybucyjne, oplaty stale. |
 | `GET /api/tariffs/{tariff_id}/curve?day=RRRR-MM-DD` | Dobowa krzywa cen z podzialem na strefy plus wartosc minimalna, maksymalna i srednia. Domyslnie dzien biezacy. |
 | `GET /api/strategies` | Lista `StrategyView`: `baseline` (bez optymalizacji) i `optimized` (planer regulowy). |
+
+## Katalog urzadzen
+
+| Metoda i sciezka | Opis |
+| --- | --- |
+| `GET /api/catalog/categories` | Opis kategorii (`CategoryDescription`): nazwa, dokument zrodlowy i pola formularza - klucz, etykieta, jednostka, zrodlo, rodzaj (`number`, `integer`, `choice`), wymagalnosc, wartosc domyslna, zakres (z informacja, czy granica jest otwarta) i opcje wyboru. |
+| `GET /api/catalog/devices` | Lista `CatalogDeviceView` w kolejnosci kategorii: `id`, `category`, `name`, `eprel`, `source`, `built_in` i `values` (pola certyfikatu). |
+| `POST /api/catalog/devices` | Dodaje urzadzenie (`CatalogDeviceCreate`: `category`, `name`, opcjonalnie `id`, `eprel`, `source`, `values`). Bez `id` identyfikator powstaje z nazwy. Odpowiedz `201`; `422` dla wartosci spoza zakresow kategorii, `409` dla zajetego identyfikatora. |
+| `DELETE /api/catalog/devices/{device_id}` | Usuwa urzadzenie uzytkownika (`204`). Urzadzenia wbudowanego nie mozna usunac (`403`), a uzywanego w budynku - dopoki budynek istnieje (`409`). |
+
+## Budynki
+
+Budynek (`BuildingSpec`) to `id`, `name`, `description`, `kind` (`house` albo `apartment`),
+`floor_area_m2`, `insulation` (`old`, `medium`, `new`), `residents`, `grid_limit_kw`
+(`null` - domyslna dla typu), `devices` (kategoria -> id urzadzenia z katalogu) oraz
+`settings`: liczba cykli pralki, zmywarki i robota w tygodniu, liczba zrodel swiatla, liczba
+modulow PV z nachyleniem i azymutem oraz dzienny przebieg samochodu. Pola `settings` bez
+wartosci przyjmuja wartosc domyslna dla typu budynku i liczby domownikow.
+
+| Metoda i sciezka | Opis |
+| --- | --- |
+| `GET /api/buildings` | Lista `BuildingView` (`spec`, `custom`) - budynki wbudowane i utworzone w kreatorze. |
+| `POST /api/buildings/preview` | Sklada budynek bez zapisu i zwraca `BuildingPreview`: `summary` (`ScenarioSummary`) i `parameters` - wyliczone parametry modelu (grupa, nazwa, wartosc, jednostka). |
+| `POST /api/buildings` | Zapisuje budynek (`id` opcjonalne - powstaje z nazwy) i zwraca `ScenarioSummary` z `custom = true`; budynek jest od razu dostepny w `/api/scenarios`, przebiegach i porownaniach. Odpowiedz `201`. |
+| `DELETE /api/buildings/{building_id}` | Usuwa budynek uzytkownika (`204`); wbudowanego nie mozna usunac (`403`). |
+
+Budynek, ktorego nie da sie zlozyc - brak pompy ciepla w domu, kategoria niedozwolona dla
+mieszkania, magazyn bez PV, wallbox bez samochodu, suszarka bez pralki, nieznane urzadzenie
+albo urzadzenie z innej kategorii - konczy sie odpowiedzia `400` z opisem przyczyny.
+Zajety identyfikator to `409`, a niepoprawne pola - `422`.
 
 ## Przebiegi
 

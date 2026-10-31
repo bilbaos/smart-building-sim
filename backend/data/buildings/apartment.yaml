@@ -1,0 +1,27 @@
+id: apartment
+name: Mieszkanie 62 m2 (ogrzewanie miejskie)
+description: >-
+  Dwuosobowe gospodarstwo w bloku z ogrzewaniem miejskim - pompa ciepla i
+  klimatyzacja sa wylaczone, a jedynym magazynem energii pozostaje elektryczny
+  podgrzewacz CWU. Scenariusz pokazuje, ile mozna zyskac wylacznie na przesunieciu
+  cykli AGD i ladowania, bez bezwladnosci cieplnej budynku.
+
+# Pralka, zmywarka, odkurzacz, lodowka i oswietlenie to te same modele co w domu.
+# Podgrzewacz CWU i gniazdka sa parametrami typowymi bez dobranego modelu rynkowego.
+kind: apartment
+floor_area_m2: 62.0
+insulation: medium
+residents: 2
+grid_limit_kw: 7.0
+
+devices:
+  washing_machine: bosch-wgh24409pl
+  dishwasher: bosch-sms6eci12e
+  refrigerator: samsung-rb38c7agws9
+  lighting: philips-hue-white-e27
+  dhw_tank: generic-dhw-150
+  robot_vacuum: irobot-roomba-combo-j7
+  smart_plugs: generic-plugs-scooter
+
+settings:
+  lighting_sources: 15

@@ -14,19 +14,9 @@ import pytest
 from conftest import WINTER_START  # katalog testow jest w sciezce importu pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_simulation_service
 from app.control.registry import BASELINE, OPTIMIZED
-from app.main import create_app
 
 API = "/api"
-
-
-@pytest.fixture(scope="module")
-def client() -> Iterator[TestClient]:
-    """Klient testowy z wlasnym cyklem zycia aplikacji (lifespan uruchamia baze)."""
-    with TestClient(create_app()) as test_client:
-        yield test_client
-    get_simulation_service.cache_clear()
 
 
 def batch_payload(**overrides: object) -> dict[str, object]:
