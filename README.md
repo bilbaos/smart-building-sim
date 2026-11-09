@@ -136,18 +136,32 @@ tworzy sie w interfejsie (strony "Moje budynki" i "Katalog urzadzen") - trafiaja
 od razu dostepne w konfiguratorze. Sposob skladania budynku opisuje
 [docs/modele.md](docs/modele.md#kreator-budynku).
 
-Wszystkie budynki leza we Wroclawiu (51,108 N, 17,039 E, strefa `Europe/Warsaw`) i sa
-rozliczane w jednej taryfie: TAURON G13s "Tanie Godziny" (`backend/data/tariffs/tauron_g13s.json`).
+Wszystkie budynki leza we Wroclawiu (51,108 N, 17,039 E, strefa `Europe/Warsaw`). Taryfe
+wybiera sie dla przebiegu albo porownania (`backend/data/tariffs/`):
 
-Ceny energii i stawki dystrybucyjne (brutto) pochodza z materialu TAURON "Tanie godziny -
-jak dziala taryfa G13s" (08/2026); zestawienie w [docs/modele.md](docs/modele.md#taryfa).
-Cena odsprzedazy energii z PV (0,35 zl/kWh) jest stalym przyblizeniem net-billingu.
+| Plik | Taryfa |
+| --- | --- |
+| `tauron_g13s.json` | TAURON G13s "Tanie Godziny" - domyslna, punkt odniesienia |
+| `pge_g12w.json` | PGE G12w - dwie strefy, dni wolne w calosci w strefie nocnej |
+| `enea_g13active.json` | Enea EneoPewnosc G13active - trzy strefy o godzinach zmiennych co miesiac |
+| `energa_g12r.json` | Energa G12r "Ekonomiczna Dolina" - dwie strefy, ten sam podzial doby przez caly rok |
+
+Ceny energii, stawki dystrybucyjne i oplaty stale (brutto) pochodza z cennikow sprzedawcow i
+operatorow na 2026 r.; zestawienie i zrodla w [docs/modele.md](docs/modele.md#taryfa).
+Stawka jakosciowa, oplata OZE, kogeneracyjna i mocowa sa pominiete - sa takie same w kazdej
+taryfie. Cena odsprzedazy energii z PV (0,35 zl/kWh) jest stalym przyblizeniem net-billingu.
+
+Te same dane wejsciowe w kazdej taryfie - zestawienie taryf z linii komend:
+
+```bash
+python scripts/run_comparison.py --tariff all --start 2026-01-12 --days 14 --offline
+```
 
 ## Testy i kontrola jakosci
 
 ```bash
 cd backend
-python -m pytest              # 279 testow
+python -m pytest              # 323 testy
 python -m ruff check .
 python -m mypy app scripts
 

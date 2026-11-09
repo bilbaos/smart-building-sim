@@ -9,20 +9,21 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 
 | Zakres | Plik | Liczba testow |
 | --- | --- | --- |
-| Taryfa G13s: stawki z cennika TAURON, strefy zimowe i letnie, sezony, typy dni, oplaty | `backend/tests/test_tariff.py` | 40 |
+| Taryfy: stawki z cennikow TAURON, PGE, Enea i Energa, strefy zimowe, letnie, weekendowe i miesieczne, sezony, typy dni, oplaty, walidacja formatu | `backend/tests/test_tariff.py` | 76 |
 | Modele fizyczne: zasobnik CWU, pompa ciepla, model RC | `backend/tests/test_thermal_models.py` | 19 |
 | Maszyny stanow urzadzen (w tym ogrzewanie miejskie) | `backend/tests/test_devices.py` | 65 |
 | Pogoda: czas lokalny i DST, gorowanie Slonca, klient Open-Meteo, prognozy planera, klimat generatora | `backend/tests/test_weather.py` | 19 |
-| Silnik, powtarzalnosc, uczciwosc porownania, dom z PV zima i latem, mieszkanie zima, warstwa serwisu, pasmo komfortu wybrane przed przebiegiem | `backend/tests/test_simulation.py` | 38 |
-| Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 35 |
+| Silnik, powtarzalnosc, uczciwosc porownania, dom z PV zima i latem, mieszkanie zima, warstwa serwisu, pasmo komfortu wybrane przed przebiegiem, optymalizacja w kazdej taryfie | `backend/tests/test_simulation.py` | 43 |
+| Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 38 |
 | Planer regulowy: terminy urzadzen zaleznych, okna ladowania | `backend/tests/test_rule_based.py` | 2 |
 | Plan magazynu energii: PV latem, arbitraz zima, straty, moc przylacza | `backend/tests/test_battery_plan.py` | 14 |
 | Katalog i kreator: przeliczenia danych certyfikatow, opis kategorii, skladanie budynku, endpointy katalogu i budynkow | `backend/tests/test_catalog.py` | 47 |
-| **Backend razem** | | **279** |
+| **Backend razem** | | **323** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
 | Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania | `frontend/tests/catalogForm.test.ts` | 9 |
 | Kreator budynku: urzadzenia wymagane i niedozwolone, zmiana typu, walidacja krokow | `frontend/tests/buildingWizard.test.ts` | 16 |
 | Pasmo komfortu w konfiguratorze: walidacja granic, pola zadania | `frontend/tests/comfortBand.test.ts` | 6 |
+| Nazwy stref w nomenklaturze taryfy | `frontend/tests/zones.test.ts` | 4 |
 | Sklep stanu przebiegu na zywo | `frontend/tests/store.test.ts` | 5 |
 | Kafelek urzadzenia | `frontend/tests/DeviceTile.test.tsx` | 6 |
 | Sciezka uzytkownika end-to-end | `frontend/e2e/comparison.spec.ts` | 3 |
@@ -52,7 +53,11 @@ wynik. Sprawdzane sa granice stref (godzina wejscia i wyjscia), przejscia sezono
 klasyfikacja dni roboczych i wolnych wraz ze swietami, spojnosc ceny calkowitej ze suma
 skladnikow oraz proporcjonalne naliczanie oplat stalych do dlugosci okresu. Stawki energii
 i dystrybucji sa porownywane z cennikiem TAURON (08/2026) dla kazdej strefy w czterech
-zestawach cenowych.
+zestawach cenowych oraz z cennikami PGE, Enea i Energa. Harmonogram Enea G13active jest
+sprawdzany godzina po godzinie w kazdym miesiacu wzgledem przedzialow z cennika, a w PGE
+G12w - cala doba w strefie nocnej w soboty, niedziele i swieta. Test konwencji stref
+pilnuje, by w kazdej taryfie strefa `day_peak` byla w dzien roboczy drozsza od pozostalych,
+bo na tym opiera sie porownywalnosc udzialu tanich stref miedzy taryfami.
 
 ## Poziom 1a: pogoda
 

@@ -18,7 +18,7 @@ import {
 
 import type { TickSample } from '@/api/types';
 import { formatClock, formatDateTime, formatKw, formatPrice } from '@/lib/format';
-import { zoneStyle } from '@/lib/zones';
+import { zoneLabel, type ZoneLabels } from '@/lib/zones';
 
 import { AXIS_STYLE, ChartLegend, ChartTooltip, GRID_STYLE, LegendItem } from './common';
 
@@ -28,9 +28,11 @@ const PRICE_COLOR = '#f472b6';
 
 export function PowerChart({
   samples,
+  zoneLabels,
   height = 260,
 }: {
   samples: TickSample[];
+  zoneLabels?: ZoneLabels;
   height?: number;
 }) {
   const data = samples.map((sample) => ({
@@ -67,7 +69,7 @@ export function PowerChart({
                       color: GENERATION_COLOR,
                     },
                     {
-                      label: `Cena (${zoneStyle(item.zone).label.toLowerCase()})`,
+                      label: `Cena (${zoneLabel(item.zone, zoneLabels).toLowerCase()})`,
                       value: formatPrice(item.price),
                       color: PRICE_COLOR,
                     },

@@ -309,10 +309,27 @@ geograficzna Wroclawia.
 
 ## Taryfa
 
-Wszystkie scenariusze sa rozliczane w taryfie TAURON G13s "Tanie Godziny". Strefy
-(TAURON Dystrybucja): zima (1.10-31.03) noc 21-7, szczyt 7-10 i 15-21, poza szczytem 10-15;
-latem (1.04-30.09) szczyt 7-9 i 17-21, poza szczytem 9-17. Dni wolne maja te same godziny
-stref, ale inne stawki.
+Symulator rozlicza cztery oferty wielostrefowe (`backend/data/tariffs/`). Taryfa
+domyslna i punkt odniesienia to TAURON G13s "Tanie Godziny"; obok niej sa PGE G12w,
+Enea EneoPewnosc G13active i Energa G12r. Taryfe wybiera sie dla przebiegu albo
+porownania (`tariff_id`), a obie strategie porownania sa rozliczane ta sama taryfa.
+Zestawienie taryf to kilka porownan z tym samym budynkiem, okresem i ziarnem - dane
+wejsciowe (pogoda, obecnosc, zgloszenia) sa wtedy identyczne i rozni sie tylko cennik.
+
+Kazda taryfa obejmuje te same skladniki rachunku: cene energii, skladnik zmienny stawki
+sieciowej, stala oplate sieciowa, abonament i oplate handlowa (ceny brutto, przylacze
+3-fazowe, rozliczenie miesieczne). Stawka jakosciowa, oplata OZE, kogeneracyjna i mocowa
+sa pominiete we wszystkich taryfach - sa jednakowe u wszystkich sprzedawcow i nie zmieniaja
+roznic miedzy ofertami. Kazda oferta ma stawki dystrybucyjne wlasnego operatora (TAURON
+Dystrybucja, PGE Dystrybucja, Enea Operator, Energa-Operator); w rzeczywistosci zmiana
+sprzedawcy nie zmienia operatora sieci, wiec zestawienie porownuje pelne cenniki
+regionow, a nie samych sprzedawcow.
+
+### TAURON G13s
+
+Strefy (TAURON Dystrybucja): zima (1.10-31.03) noc 21-7, szczyt 7-10 i 15-21, poza
+szczytem 10-15; latem (1.04-30.09) szczyt 7-9 i 17-21, poza szczytem 9-17. Dni wolne maja
+te same godziny stref, ale inne stawki.
 
 Stawki brutto (zl/kWh) wg materialu TAURON "Tanie godziny - jak dziala taryfa G13s"
 (08/2026); dystrybucja to skladnik zmienny stawki sieciowej:
@@ -333,13 +350,86 @@ Stawki brutto (zl/kWh) wg materialu TAURON "Tanie godziny - jak dziala taryfa G1
 | | noc 21-7 | 0,6212 | 0,1346 | 0,7558 |
 
 Latem najtansze jest poludnie, a noc jest droga - odwrotnie niz w klasycznej taryfie
-nocnej. Oplata handlowa wynosi 29,50 zl/mies. Cena odsprzedazy energii (0,35 zl/kWh) nie
-wynika z cennika G13s - to stale przyblizenie rozliczenia net-billing.
+nocnej. Oplaty stale: sieciowa 13,36, abonament 5,61, handlowa 29,50 zl/mies. Cena
+odsprzedazy energii (0,35 zl/kWh) i emisyjnosc (0,65 kg CO2/kWh) nie wynikaja z cennika -
+to stale przyblizenia, przyjete tak samo we wszystkich taryfach.
 
-`TariffDefinition` opisuje cztery zestawy 24 stawek godzinowych (zima/lato x dzien
-roboczy/wolny), harmonogram stref dystrybucyjnych (`night`, `day_offpeak`, `day_peak`),
-stawki dystrybucyjne dla kazdej strefy i zestawu, oplaty stale oraz cene odsprzedazy energii
-i wspolczynnik emisyjnosci.
+### PGE G12w
+
+Energia wg Taryfy PGE Obrot dla grup G 2026, dystrybucja wg Taryfy PGE Dystrybucja 2026.
+W dni robocze strefa nocna obejmuje 22-6 oraz zima 13-15, a latem 15-17; soboty, niedziele
+i swieta sa w calosci w strefie nocnej.
+
+| Strefa | Energia | Dystrybucja | Razem |
+| --- | --- | --- | --- |
+| dzienna | 0,7221 | 0,5260 | 1,2481 |
+| nocna (z dniami wolnymi) | 0,5271 | 0,1039 | 0,6310 |
+
+Oplaty stale: sieciowa 18,43, abonament 5,54 zl/mies., brak oplaty handlowej.
+
+### Enea EneoPewnosc G13active
+
+Energia wg cennika EneoPewnosc, dystrybucja wg stawek brutto Enea Operator na
+1.10-31.12.2026. Godziny stref zmieniaja sie co miesiac i sa wspolne dla wszystkich dni
+tygodnia:
+
+| Miesiac | Zalecany pobor | Pozostale godziny | Zalecane ograniczanie |
+| --- | --- | --- | --- |
+| styczen | 23-6 | 6-7, 10-15, 20-23 | 7-10, 15-20 |
+| luty | 23-6 | 6-7, 9-16, 21-23 | 7-9, 16-21 |
+| marzec | 10-16 | 9-10, 23-6 | 6-9, 16-23 |
+| kwiecien | 10-16 | 9-10, 16-18, 23-6 | 6-9, 18-23 |
+| maj-sierpien | 9-17 | 17-18, 23-6 | 6-9, 18-23 |
+| wrzesien | 10-16 | 9-10, 16-17, 23-6 | 6-9, 17-23 |
+| pazdziernik | 10-16 | 9-10, 23-7 | 7-9, 16-23 |
+| listopad | 23-6 | 6-7, 9-14, 21-23 | 7-9, 14-21 |
+| grudzien | 23-6 | 6-7, 10-13, 20-23 | 7-10, 13-20 |
+
+| Strefa | Energia | Dystrybucja | Razem |
+| --- | --- | --- | --- |
+| zalecany pobor | 0,3410 | 0,0898 | 0,4308 |
+| pozostale godziny | 0,6089 | 0,3021 | 0,9110 |
+| zalecane ograniczanie | 0,7915 | 0,3729 | 1,1644 |
+
+Oplaty stale: sieciowa 17,91 zl/mies., abonament 0 zl (od 1.10.2026), handlowa 19,61
+zl/mies. z e-faktura. Oferta obowiazuje do 31.12.2026; dla innych okresow symulacja
+przyjmuje te same stawki.
+
+### Energa G12r (Ekonomiczna Dolina)
+
+Energia wg Taryfy ENERGA-OBROT dla grup G od 1.01.2026, dystrybucja wg stawek brutto
+Energa-Operator od 1.02.2026. Ten sam podzial doby przez caly rok i we wszystkie dni:
+strefa pozaszczytowa 22-7 i 13-16, szczytowa 7-13 i 16-22.
+
+| Strefa | Energia | Dystrybucja | Razem |
+| --- | --- | --- | --- |
+| szczytowa | 0,8262 | 0,4477 | 1,2739 |
+| pozaszczytowa | 0,3772 | 0,1081 | 0,4853 |
+
+Oplaty stale: sieciowa 24,81, abonament 5,71 zl/mies., brak oplaty handlowej.
+
+### Format definicji taryfy
+
+`TariffDefinition` opisuje cztery zestawy cen (zima/lato x dzien roboczy/wolny),
+harmonogram stref (`night`, `day_offpeak`, `day_peak`), stawki dystrybucyjne dla kazdej
+strefy i zestawu, oplaty stale, cene odsprzedazy energii, wspolczynnik emisyjnosci oraz
+nazwy stref w nomenklaturze sprzedawcy (`zone_labels`). Ceny energii sa podawane godzinowo
+(`energy_prices`, 24 stawki na zestaw - TAURON, PGE, Energa) albo wg strefy
+(`energy_zone_prices` - Enea, w ktorej godziny stref zmieniaja sie co miesiac). Strefe
+godziny wyznacza pierwszy pasujacy harmonogram: dla zestawu cen
+(`price_set_zone_schedule`, np. dzien wolny w PGE), dla miesiaca (`monthly_zone_schedule`,
+Enea) albo dla sezonu (`zone_schedule`).
+
+Identyfikatory stref sa wspolne dla wszystkich taryf: `day_peak` to strefa najdrozsza dnia
+roboczego, a `night` i `day_offpeak` - strefy tansze. Dzieki temu wskaznik "udzial tanich
+stref" ma w kazdej taryfie to samo znaczenie (energia pobrana poza strefa najdrozsza).
+Odwzorowanie: PGE - dzienna `day_peak`, nocna `night`; Energa - szczytowa `day_peak`,
+pozaszczytowa `day_offpeak`; Enea - zalecane ograniczanie `day_peak`, pozostale godziny
+`day_offpeak`, zalecany pobor `night`.
+
+Planer nie korzysta z nazw ani godzin stref - decyduje wylacznie na podstawie krzywej cen
+calkowitych w horyzoncie (najtansze okna, percentyle, plan magazynu), wiec ten sam algorytm
+dziala bez zmian w kazdej taryfie.
 
 Koszt kroku symulacji:
 

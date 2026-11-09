@@ -87,6 +87,34 @@ class TestCatalog:
 
         assert response.status_code == 404
 
+    def test_all_offers_are_listed_with_their_zone_names(self, client: TestClient) -> None:
+        response = client.get(f"{API}/tariffs")
+
+        tariffs = {item["id"]: item for item in response.json()}
+        assert set(tariffs) == {"tauron_g13s", "pge_g12w", "enea_g13active", "energa_g12r"}
+        assert tariffs["pge_g12w"]["zone_labels"] == {"night": "nocna", "day_peak": "dzienna"}
+        assert tariffs["energa_g12r"]["zone_labels"] == {
+            "day_offpeak": "pozaszczytowa",
+            "day_peak": "szczytowa",
+        }
+        assert len(tariffs["tauron_g13s"]["zone_labels"]) == 3
+
+    def test_curve_uses_the_offer_zone_names(self, client: TestClient) -> None:
+        response = client.get(f"{API}/tariffs/enea_g13active/curve", params={"day": "2026-07-15"})
+
+        labels = {point["hour"]: point["zone_label"] for point in response.json()["points"]}
+        assert labels[12] == "zalecany pobor"
+        assert labels[19] == "zalecane ograniczanie"
+        assert labels[2] == "pozostale godziny"
+
+    def test_comparison_rejects_unknown_tariff(self, client: TestClient) -> None:
+        response = client.post(
+            f"{API}/comparisons", json={"tariff_id": "nieznana", "allow_network": False}
+        )
+
+        assert response.status_code == 404
+        assert "nieznana" in response.json()["detail"]
+
     def test_strategies_are_baseline_and_optimized(self, client: TestClient) -> None:
         response = client.get(f"{API}/strategies")
 

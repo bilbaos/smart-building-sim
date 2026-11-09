@@ -1,4 +1,4 @@
-"""Model taryfy TAURON G13s "Tanie Godziny" - jedynej taryfy symulatora."""
+"""Model taryf wielostrefowych: TAURON G13s (domyslna), PGE G12w, Enea G13active, Energa G12r."""
 
 from app.tariff.calendar import PolishHolidayCalendar, easter_sunday
 from app.tariff.models import (
@@ -14,10 +14,10 @@ from app.tariff.models import (
     Zone,
 )
 from app.tariff.provider import TariffProvider
-from app.tariff.registry import TARIFF_ID, TariffRegistry, get_tariff_registry
+from app.tariff.registry import DEFAULT_TARIFF_ID, TariffRegistry, get_tariff_registry
 
 __all__ = [
-    "TARIFF_ID",
+    "DEFAULT_TARIFF_ID",
     "DayType",
     "DistributionModel",
     "FixedFees",

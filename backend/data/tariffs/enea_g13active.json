@@ -1,0 +1,143 @@
+{
+  "id": "enea_g13active",
+  "name": "Enea EneoPewnosc G13active",
+  "description": "Oferta trzystrefowa z harmonogramem stref zmieniajacym sie co miesiac, wspolnym dla wszystkich dni tygodnia. Strefy: zalecany pobor (zima 23-6, marzec-pazdziernik okno w srodku dnia), zalecane ograniczanie (poranny i popoludniowo-wieczorny szczyt) i pozostale godziny. Ceny brutto: energia wg cennika EneoPewnosc (0,3410 / 0,6089 / 0,7915 zl/kWh), skladnik zmienny i oplaty stale wg informacji o stawkach brutto Enea Operator na 1.10-31.12.2026 (przylacze 3-fazowe, rozliczenie miesieczne, abonament 0 zl od 1.10.2026, oplata handlowa z e-faktura). Oferta obowiazuje do 31.12.2026 - dla innych okresow symulacja przyjmuje te same stawki. Stawka jakosciowa, oplata OZE, kogeneracyjna i mocowa sa pominiete - sa takie same u wszystkich sprzedawcow.",
+  "currency": "PLN",
+  "prices_include_vat": true,
+  "co2_intensity_kg_per_kwh": 0.65,
+  "feed_in_price_pln_per_kwh": 0.35,
+  "season": {
+    "summer_start": "04-01",
+    "summer_end": "09-30"
+  },
+  "energy_zone_prices": {
+    "winter_workday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 },
+    "winter_holiday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 },
+    "summer_workday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 },
+    "summer_holiday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 }
+  },
+  "distribution": {
+    "monthly_zone_schedule": {
+      "1": [
+        "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak", "day_offpeak",
+        "night"
+      ],
+      "2": [
+        "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak",
+        "night"
+      ],
+      "3": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "day_offpeak",
+        "night", "night", "night", "night", "night", "night",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "4": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "day_offpeak",
+        "night", "night", "night", "night", "night", "night",
+        "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "5": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "night", "night", "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "6": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "night", "night", "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "7": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "night", "night", "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "8": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "night", "night", "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "9": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "day_offpeak",
+        "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "10": [
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak",
+        "day_offpeak",
+        "night", "night", "night", "night", "night", "night",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak"
+      ],
+      "11": [
+        "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak",
+        "night"
+      ],
+      "12": [
+        "night", "night", "night", "night", "night", "night",
+        "day_offpeak",
+        "day_peak", "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak", "day_offpeak",
+        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
+        "day_offpeak", "day_offpeak", "day_offpeak",
+        "night"
+      ]
+    },
+    "rates": {
+      "winter_workday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 },
+      "winter_holiday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 },
+      "summer_workday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 },
+      "summer_holiday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 }
+    }
+  },
+  "fixed_fees": {
+    "network_fixed_monthly": 17.91,
+    "subscription_monthly": 0.0,
+    "trade_monthly": 19.61
+  },
+  "zone_labels": {
+    "night": "zalecany pobor",
+    "day_offpeak": "pozostale godziny",
+    "day_peak": "zalecane ograniczanie"
+  }
+}

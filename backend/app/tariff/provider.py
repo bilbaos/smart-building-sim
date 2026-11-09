@@ -14,6 +14,7 @@ from app.tariff.models import (
     PriceSetKey,
     Season,
     TariffDefinition,
+    Zone,
 )
 
 
@@ -52,13 +53,14 @@ class TariffProvider:
         """Cena godziny zawierajacej ``moment`` (minuty i sekundy sa obcinane)."""
         season, day_type, key = self.classify(moment.date())
         hour = moment.hour
-        zone = self.definition.distribution.zone_at(season, hour)
+        zone = self.definition.distribution.zone_for(key, moment.month, hour)
         return PricePoint(
             start=moment.replace(minute=0, second=0, microsecond=0),
             hour=hour,
-            energy=self.definition.energy_price_at(key, hour),
+            energy=self.definition.energy_price_at(key, hour, zone),
             distribution=self.definition.distribution.rate_at(key, zone),
             zone=zone,
+            zone_label=self.definition.zone_label(zone),
             season=season,
             day_type=day_type,
         )
@@ -83,3 +85,6 @@ class TariffProvider:
 
     def co2_intensity(self) -> float:
         return self.definition.co2_intensity_kg_per_kwh
+
+    def zone_label(self, zone: Zone) -> str:
+        return self.definition.zone_label(zone)

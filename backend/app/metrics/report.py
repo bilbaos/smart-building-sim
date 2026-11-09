@@ -3,7 +3,8 @@
 Struktura raportu odpowiada zestawowi wskaznikow wymaganych w czesci badawczej
 pracy: obok kosztu calkowitego raportowana jest cena srednioważona, czyli wielkosc,
 na ktorej TAURON opiera rozliczenie oferty Tanie Godziny. To wlasnie ona pokazuje
-efekt optymalizacji niezaleznie od tego, ile energii zuzyto.
+efekt optymalizacji niezaleznie od tego, ile energii zuzyto, i pozwala zestawic
+ze soba taryfy roznych sprzedawcow.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, computed_field
 
 from app.metrics.comfort import ComfortMetrics
-from app.tariff.models import ZONE_LABELS_PL, Zone
+from app.tariff.models import Zone
 from app.tariff.provider import TariffProvider
 
 if TYPE_CHECKING:
@@ -25,7 +26,8 @@ if TYPE_CHECKING:
 DAYS_IN_MONTH = 30.4375
 DAYS_IN_YEAR = 365.0
 
-#: Strefy uznawane za tanie przy raportowaniu udzialu energii kupionej korzystnie.
+#: Strefy uznawane za tanie przy raportowaniu udzialu energii kupionej korzystnie -
+#: wszystkie poza ``day_peak``, czyli strefa najdrozsza dnia roboczego w kazdej taryfie.
 LOW_PRICE_ZONES: frozenset[Zone] = frozenset({Zone.NIGHT, Zone.DAY_OFFPEAK})
 
 
@@ -149,7 +151,7 @@ def build_report(
     totals = result.totals
     config = result.config
 
-    zones = _zone_shares(totals.import_kwh_by_zone, totals.import_kwh)
+    zones = _zone_shares(totals.import_kwh_by_zone, totals.import_kwh, tariff)
     low_price_share = sum(item.share for item in zones if item.zone in LOW_PRICE_ZONES)
 
     cost = CostBreakdown(
@@ -207,13 +209,15 @@ def build_report(
     )
 
 
-def _zone_shares(by_zone: dict[Zone, float], total_kwh: float) -> list[ZoneShare]:
+def _zone_shares(
+    by_zone: dict[Zone, float], total_kwh: float, tariff: TariffProvider
+) -> list[ZoneShare]:
     if total_kwh <= 0.0:
         return []
     shares = [
         ZoneShare(
             zone=zone,
-            label=ZONE_LABELS_PL[zone],
+            label=tariff.zone_label(zone),
             energy_kwh=round(energy, 4),
             share=round(energy / total_kwh, 4),
         )

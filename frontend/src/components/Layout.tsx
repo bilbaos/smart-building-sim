@@ -25,7 +25,9 @@ export function Layout() {
             <h1 className="text-sm font-semibold text-slate-100">
               Symulator inteligentnego budynku
             </h1>
-            <p className="text-xs text-slate-500">TAURON Tanie Godziny (G13s)</p>
+            <p className="text-xs text-slate-500">
+              Taryfy wielostrefowe: TAURON G13s, PGE G12w, Enea G13active, Energa G12r
+            </p>
           </div>
 
           <nav className="flex gap-1" aria-label="Nawigacja glowna">

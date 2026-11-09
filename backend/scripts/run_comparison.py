@@ -9,6 +9,8 @@ Przyklady:
     python scripts/run_comparison.py --days 7 --offline
     python scripts/run_comparison.py --scenario apartment --start 2025-01-13 --days 14
     python scripts/run_comparison.py --seeds 0 1 2 --out exports/
+    python scripts/run_comparison.py --tariff pge_g12w --days 7 --offline
+    python scripts/run_comparison.py --tariff all --start 2026-01-12 --days 14 --offline
 """
 
 from __future__ import annotations
@@ -28,11 +30,18 @@ from app.services.simulation_service import (  # noqa: E402
     ComparisonRequest,
     SimulationService,
 )
+from app.tariff.registry import DEFAULT_TARIFF_ID  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", default="default", help="Identyfikator scenariusza")
+    parser.add_argument(
+        "--tariff",
+        nargs="+",
+        default=[DEFAULT_TARIFF_ID],
+        help="Identyfikatory taryf albo 'all' - wszystkie taryfy na tych samych danych",
+    )
     parser.add_argument("--start", default=None, help="Data poczatkowa RRRR-MM-DD")
     parser.add_argument("--days", type=float, default=7.0, help="Dlugosc okresu w dniach")
     parser.add_argument(
@@ -64,29 +73,39 @@ def main() -> int:
     service = SimulationService()
     start = datetime.fromisoformat(args.start) if args.start else None
     comfort_min_c, comfort_max_c = args.comfort or (None, None)
+    tariff_ids = service.tariffs.ids() if args.tariff == ["all"] else args.tariff
+    # Bez jawnej daty kazda taryfa musi dostac ten sam okres, inaczej porownanie taryf
+    # zalezaloby od momentu uruchomienia kolejnych przebiegow.
+    start = start or service.default_start(args.days)
 
-    results: list[ComparisonReport] = []
-    for seed in args.seeds:
-        request = ComparisonRequest(
-            scenario_id=args.scenario,
-            start=start,
-            days=args.days,
-            seed=seed,
-            baseline_strategy=args.baseline,
-            optimized_strategy=args.optimized,
-            allow_network=not args.offline,
-            comfort_min_c=comfort_min_c,
-            comfort_max_c=comfort_max_c,
-        )
-        comparison = service.compare(request)
-        results.append(comparison)
-        _print_report(comparison)
+    by_tariff: dict[str, list[ComparisonReport]] = {}
+    for tariff_id in tariff_ids:
+        results = by_tariff.setdefault(tariff_id, [])
+        for seed in args.seeds:
+            request = ComparisonRequest(
+                scenario_id=args.scenario,
+                tariff_id=tariff_id,
+                start=start,
+                days=args.days,
+                seed=seed,
+                baseline_strategy=args.baseline,
+                optimized_strategy=args.optimized,
+                allow_network=not args.offline,
+                comfort_min_c=comfort_min_c,
+                comfort_max_c=comfort_max_c,
+            )
+            comparison = service.compare(request)
+            results.append(comparison)
+            _print_report(comparison)
 
-        if args.out:
-            _write_outputs(Path(args.out), comparison, service)
+            if args.out:
+                _write_outputs(Path(args.out), comparison, service)
 
-    if len(results) > 1:
-        _print_seed_summary(results)
+        if len(results) > 1:
+            _print_seed_summary(results)
+
+    if len(by_tariff) > 1:
+        _print_tariff_summary(by_tariff)
     return 0
 
 
@@ -247,11 +266,39 @@ def _print_seed_summary(results: list[ComparisonReport]) -> None:
     print("=" * 78)
 
 
+def _print_tariff_summary(by_tariff: dict[str, list[ComparisonReport]]) -> None:
+    """Zestawienie taryf na tych samych danych wejsciowych (srednie po ziarnach)."""
+
+    def mean(values: list[float]) -> float:
+        return sum(values) / len(values)
+
+    print()
+    print("=" * 78)
+    print("Porownanie taryf (koszt calkowity w okresie, srednia po ziarnach)")
+    print(
+        f"{'Taryfa':<20}{'Bazowy [PLN]':>14}{'Optym. [PLN]':>14}"
+        f"{'Oszcz. [%]':>12}{'Cena sr. opt.':>15}"
+    )
+    print("-" * 78)
+    rows = sorted(
+        by_tariff.items(), key=lambda item: mean([r.optimized.cost.total_pln for r in item[1]])
+    )
+    for tariff_id, results in rows:
+        print(
+            f"{tariff_id:<20}"
+            f"{mean([r.baseline.cost.total_pln for r in results]):>14.2f}"
+            f"{mean([r.optimized.cost.total_pln for r in results]):>14.2f}"
+            f"{mean([r.savings.cost_saving_percent for r in results]):>12.1f}"
+            f"{mean([r.optimized.weighted_average_price_pln_per_kwh for r in results]):>15.4f}"
+        )
+    print("=" * 78)
+
+
 def _write_outputs(
     directory: Path, comparison: ComparisonReport, service: SimulationService
 ) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    stem = f"{comparison.scenario_id}_seed{comparison.seed}"
+    stem = f"{comparison.scenario_id}_{comparison.tariff_id}_seed{comparison.seed}"
 
     (directory / f"porownanie_{stem}.csv").write_text(
         comparison_to_csv(comparison), encoding="utf-8"

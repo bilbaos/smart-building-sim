@@ -22,7 +22,7 @@ from app.control.registry import available_strategies
 from app.services.simulation_service import ScenarioNotFoundError, SimulationService
 from app.simulation.factory import build_devices
 from app.simulation.scenario import ScenarioConfig
-from app.tariff.models import TariffDefinition
+from app.tariff.models import PriceSetKey, TariffDefinition, Zone
 from app.tariff.registry import TariffNotFoundError, TariffRegistry
 
 tariffs_router = APIRouter(prefix="/tariffs", tags=["taryfy"])
@@ -88,7 +88,15 @@ def _summarize_tariff(definition: TariffDefinition) -> TariffSummary:
         co2_intensity_kg_per_kwh=definition.co2_intensity_kg_per_kwh,
         feed_in_price_pln_per_kwh=definition.feed_in_price_pln_per_kwh,
         fixed_fees_monthly_pln=definition.fixed_fees.total_monthly,
+        zone_labels={zone: definition.zone_label(zone) for zone in _used_zones(definition)},
     )
+
+
+def _used_zones(definition: TariffDefinition) -> list[Zone]:
+    used: set[Zone] = set()
+    for key in PriceSetKey:
+        used |= definition.distribution.zones_for_price_set(key)
+    return [zone for zone in Zone if zone in used]
 
 
 # ----------------------------------------------------------------------

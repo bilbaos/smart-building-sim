@@ -204,6 +204,22 @@ export async function stubBackend(page: Page): Promise<void> {
         co2_intensity_kg_per_kwh: 0.7,
         feed_in_price_pln_per_kwh: 0.3,
         fixed_fees_monthly_pln: 45,
+        zone_labels: {
+          night: 'nocna',
+          day_offpeak: 'dzienna pozaszczytowa',
+          day_peak: 'dzienna szczytowa',
+        },
+      },
+      {
+        id: 'energa_g12r',
+        name: 'Energa G12r (Ekonomiczna Dolina)',
+        description: 'Taryfa dwustrefowa z tania strefa 22-7 i 13-16.',
+        currency: 'PLN',
+        prices_include_vat: true,
+        co2_intensity_kg_per_kwh: 0.65,
+        feed_in_price_pln_per_kwh: 0.35,
+        fixed_fees_monthly_pln: 30.52,
+        zone_labels: { day_offpeak: 'pozaszczytowa', day_peak: 'szczytowa' },
       },
     ]),
   );

@@ -40,7 +40,7 @@ from app.simulation.runner import (
 )
 from app.simulation.scenario import ScenarioConfig
 from app.storage.repository import SimulationRepository
-from app.tariff.registry import TARIFF_ID, TariffRegistry, get_tariff_registry
+from app.tariff.registry import DEFAULT_TARIFF_ID, TariffRegistry, get_tariff_registry
 
 TickListener = Callable[[str, TickSample], Awaitable[None] | None]
 
@@ -98,6 +98,7 @@ class SimulationRequest(ComfortBandOverride):
     """Parametry uruchomienia pojedynczego przebiegu."""
 
     scenario_id: str = "default"
+    tariff_id: str = DEFAULT_TARIFF_ID
     strategy: str = OPTIMIZED
     start: datetime | None = None
     days: float = Field(default=7.0, gt=0.0, le=366.0)
@@ -112,9 +113,14 @@ class SimulationRequest(ComfortBandOverride):
 
 
 class ComparisonRequest(ComfortBandOverride):
-    """Parametry pary przebiegow: bez optymalizacji i z optymalizacja."""
+    """Parametry pary przebiegow: bez optymalizacji i z optymalizacja.
+
+    Oba przebiegi rozlicza ta sama taryfa; porownanie taryf to kilka par na tych
+    samych danych wejsciowych (ten sam budynek, okres i ziarno).
+    """
 
     scenario_id: str = "default"
+    tariff_id: str = DEFAULT_TARIFF_ID
     start: datetime | None = None
     days: float = Field(default=7.0, gt=0.0, le=366.0)
     seed: int = 0
@@ -268,9 +274,11 @@ class SimulationService:
         start: datetime,
         strategy: str | None = None,
     ) -> SimulationConfig:
+        # Nieznana taryfa ma zatrzymac zadanie przed pobraniem pogody i symulacja.
+        self.tariffs.get(request.tariff_id)
         return SimulationConfig(
             scenario_id=request.scenario_id,
-            tariff_id=TARIFF_ID,
+            tariff_id=request.tariff_id,
             strategy=strategy or request.strategy,
             start=start,
             days=request.days,
@@ -318,6 +326,7 @@ class SimulationService:
 
         base_request = SimulationRequest(
             scenario_id=request.scenario_id,
+            tariff_id=request.tariff_id,
             start=start,
             days=request.days,
             seed=request.seed,
@@ -346,7 +355,7 @@ class SimulationService:
             horizon_hours=request.horizon_hours,
         )
 
-        tariff = self.tariffs.default()
+        tariff = self.tariffs.get(request.tariff_id)
         baseline_result = self.build_runner(
             scenario=scenario, config=baseline_config, shared=shared
         ).run_batch()

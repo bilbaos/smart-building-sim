@@ -32,7 +32,7 @@ from app.services.simulation_service import (
 )
 from app.simulation.runner import SimulationConfig, SimulationMode, SimulationResult
 from app.simulation.scenario import ScenarioConfig
-from app.tariff.registry import TariffRegistry
+from app.tariff.registry import TariffNotFoundError, TariffRegistry
 
 DAYS = 2.0
 
@@ -386,6 +386,57 @@ class TestSimulationService:
     def test_unknown_scenario_is_rejected(self, service: SimulationService) -> None:
         with pytest.raises(ScenarioNotFoundError):
             service.scenario("nie-ma-takiego")
+
+    def test_unknown_tariff_is_rejected(self, service: SimulationService) -> None:
+        with pytest.raises(TariffNotFoundError):
+            service.run_batch(SimulationRequest(tariff_id="nie-ma-takiej", allow_network=False))
+
+
+class TestTariffSelection:
+    """Kazda oferta jest rozliczana wlasnymi stawkami, a optymalizacja dziala w kazdej."""
+
+    @pytest.mark.parametrize("tariff_id", ["pge_g12w", "enea_g13active", "energa_g12r"])
+    def test_optimization_saves_in_every_tariff(
+        self, service: SimulationService, tariff_id: str
+    ) -> None:
+        comparison = service.compare(
+            ComparisonRequest(
+                scenario_id="default",
+                tariff_id=tariff_id,
+                start=WINTER_START,
+                days=DAYS,
+                seed=0,
+                allow_network=False,
+            )
+        )
+
+        assert comparison.tariff_id == tariff_id
+        assert comparison.baseline.tariff_id == comparison.optimized.tariff_id == tariff_id
+        assert comparison.savings.cost_saving_pln > 0.0
+        assert comparison.savings.low_price_zone_share_delta > 0.0
+        assert comparison.comparable
+
+    def test_same_inputs_give_different_bills(self, service: SimulationService) -> None:
+        """Ten sam przebieg zuzycia rozliczony dwiema taryfami - roznia sie tylko ceny."""
+        reports = [
+            service.run_batch(
+                SimulationRequest(
+                    scenario_id="default",
+                    tariff_id=tariff_id,
+                    strategy=BASELINE,
+                    start=WINTER_START,
+                    days=1.0,
+                    seed=3,
+                    allow_network=False,
+                )
+            )[0]
+            for tariff_id in ("tauron_g13s", "energa_g12r")
+        ]
+        tauron, energa = reports
+
+        assert tauron.energy.import_kwh == pytest.approx(energa.energy.import_kwh)
+        assert tauron.cost.total_pln != pytest.approx(energa.cost.total_pln)
+        assert {zone.label for zone in energa.zones} <= {"pozaszczytowa", "szczytowa"}
 
     def test_default_start_is_a_closed_window_in_the_past(self, service: SimulationService) -> None:
         start = service.default_start(7.0)

@@ -7,24 +7,31 @@ sprawdzane co godzine doby, a nie tylko w pojedynczych punktach.
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
-from app.tariff.models import DayType, Season, Zone
+from app.metrics.report import LOW_PRICE_ZONES
+from app.tariff.models import DayType, PriceSetKey, Season, TariffDefinition, Zone
 from app.tariff.provider import TariffProvider
-from app.tariff.registry import TARIFF_ID, TariffRegistry
+from app.tariff.registry import DEFAULT_TARIFF_ID, TariffRegistry
 
 WINTER_WORKDAY = date(2026, 1, 12)
 SUMMER_WORKDAY = date(2026, 8, 7)
 SUMMER_SATURDAY = date(2026, 8, 8)
 CHRISTMAS = date(2026, 12, 25)
 
+TARIFF_IDS = ["enea_g13active", "energa_g12r", "pge_g12w", "tauron_g13s"]
 
-def test_registry_holds_only_g13s(tariff_registry: TariffRegistry) -> None:
-    """Symulator rozlicza wylacznie taryfe G13s - inne pliki nie powinny sie pojawic."""
-    assert tariff_registry.ids() == [TARIFF_ID]
-    assert tariff_registry.default().id == TARIFF_ID
+
+def test_registry_holds_the_four_offers(tariff_registry: TariffRegistry) -> None:
+    """TAURON G13s jest punktem odniesienia, pozostale oferty sa do niego porownywane."""
+    assert tariff_registry.ids() == TARIFF_IDS
+    assert tariff_registry.default().id == DEFAULT_TARIFF_ID == "tauron_g13s"
 
 
 WINTER_SATURDAY = date(2026, 1, 17)
@@ -164,3 +171,192 @@ def test_fixed_fee_scales_with_period(tariff: TariffProvider) -> None:
 def test_summer_zone_boundaries(tariff: TariffProvider, hour: int, expected: Zone) -> None:
     moment = datetime.combine(SUMMER_WORKDAY, datetime.min.time()) + timedelta(hours=hour)
     assert tariff.price_at(moment).zone is expected
+
+
+# ----------------------------------------------------------------------
+# Wspolne wlasciwosci wszystkich taryf
+# ----------------------------------------------------------------------
+def _zones_of_day(provider: TariffProvider, day: date) -> list[Zone]:
+    midnight = datetime.combine(day, datetime.min.time())
+    return [provider.price_at(midnight + timedelta(hours=hour)).zone for hour in range(24)]
+
+
+@pytest.mark.parametrize("tariff_id", TARIFF_IDS)
+def test_peak_zone_is_the_most_expensive(tariff_registry: TariffRegistry, tariff_id: str) -> None:
+    """Udzial tanich stref jest porownywalny miedzy taryfami tylko przy tej konwencji.
+
+    Dni wolne sa pominiete: w G13s latem noc jest tam drozsza od szczytu.
+    """
+    provider = tariff_registry.get(tariff_id)
+    day = date(2026, 1, 1)
+    while day < date(2027, 1, 1):
+        if provider.classify(day)[1] is DayType.HOLIDAY:
+            day += timedelta(days=1)
+            continue
+        points = provider.daily_curve(day).points
+        peak = [point.total for point in points if point.zone not in LOW_PRICE_ZONES]
+        cheap = [point.total for point in points if point.zone in LOW_PRICE_ZONES]
+        if peak and cheap:
+            assert min(peak) > max(cheap), f"{tariff_id} {day}"
+        day += timedelta(days=1)
+
+
+@pytest.mark.parametrize("tariff_id", TARIFF_IDS)
+def test_zone_labels_follow_the_offer(tariff_registry: TariffRegistry, tariff_id: str) -> None:
+    provider = tariff_registry.get(tariff_id)
+    point = provider.price_at(datetime(2026, 1, 12, 8))
+    assert point.zone_label == provider.definition.zone_labels[point.zone]
+
+
+# ----------------------------------------------------------------------
+# PGE G12w
+# ----------------------------------------------------------------------
+PGE_DAY = 0.7221 + 0.5260
+PGE_NIGHT = 0.5271 + 0.1039
+
+
+def _expected_pge(hours: set[int]) -> list[Zone]:
+    return [Zone.NIGHT if hour in hours else Zone.DAY_PEAK for hour in range(24)]
+
+
+def test_pge_workday_zones_follow_the_season(tariff_registry: TariffRegistry) -> None:
+    """Dzien roboczy: noc 22-6 oraz zima 13-15, latem 15-17."""
+    pge = tariff_registry.get("pge_g12w")
+    night = {22, 23, 0, 1, 2, 3, 4, 5}
+    assert _zones_of_day(pge, WINTER_WORKDAY) == _expected_pge(night | {13, 14})
+    assert _zones_of_day(pge, SUMMER_WORKDAY) == _expected_pge(night | {15, 16})
+
+
+@pytest.mark.parametrize("day", [WINTER_SATURDAY, SUMMER_SATURDAY, CHRISTMAS])
+def test_pge_days_off_are_entirely_cheap(tariff_registry: TariffRegistry, day: date) -> None:
+    pge = tariff_registry.get("pge_g12w")
+    points = pge.daily_curve(day).points
+    assert {point.zone for point in points} == {Zone.NIGHT}
+    assert all(point.total == pytest.approx(PGE_NIGHT) for point in points)
+
+
+def test_pge_rates(tariff_registry: TariffRegistry) -> None:
+    pge = tariff_registry.get("pge_g12w")
+    assert pge.price_at(datetime(2026, 1, 12, 10)).total == pytest.approx(PGE_DAY)
+    assert pge.price_at(datetime(2026, 1, 12, 13)).total == pytest.approx(PGE_NIGHT)
+    assert pge.definition.fixed_fees.total_monthly == pytest.approx(18.43 + 5.54)
+
+
+# ----------------------------------------------------------------------
+# Energa G12r
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("day", [WINTER_WORKDAY, WINTER_SATURDAY, SUMMER_WORKDAY, CHRISTMAS])
+def test_energa_schedule_is_the_same_every_day(tariff_registry: TariffRegistry, day: date) -> None:
+    """Strefa pozaszczytowa 22-7 i 13-16 przez caly rok, takze w dni wolne."""
+    energa = tariff_registry.get("energa_g12r")
+    offpeak = {22, 23, 0, 1, 2, 3, 4, 5, 6, 13, 14, 15}
+    expected = [Zone.DAY_OFFPEAK if hour in offpeak else Zone.DAY_PEAK for hour in range(24)]
+    assert _zones_of_day(energa, day) == expected
+
+
+def test_energa_rates(tariff_registry: TariffRegistry) -> None:
+    energa = tariff_registry.get("energa_g12r")
+    peak = energa.price_at(datetime(2026, 8, 7, 18))
+    offpeak = energa.price_at(datetime(2026, 8, 7, 14))
+    assert (peak.energy, peak.distribution) == pytest.approx((0.8262, 0.4477))
+    assert (offpeak.energy, offpeak.distribution) == pytest.approx((0.3772, 0.1081))
+    assert energa.definition.fixed_fees.total_monthly == pytest.approx(24.81 + 5.71)
+
+
+# ----------------------------------------------------------------------
+# Enea G13active
+# ----------------------------------------------------------------------
+#: Harmonogram z cennika EneoPewnosc: (zalecany pobor, zalecane ograniczanie) jako
+#: przedzialy godzin [od, do); reszta doby to pozostale godziny.
+ENEA_SCHEDULE: dict[int, tuple[list[tuple[int, int]], list[tuple[int, int]]]] = {
+    1: ([(23, 24), (0, 6)], [(7, 10), (15, 20)]),
+    2: ([(23, 24), (0, 6)], [(7, 9), (16, 21)]),
+    3: ([(10, 16)], [(6, 9), (16, 23)]),
+    4: ([(10, 16)], [(6, 9), (18, 23)]),
+    5: ([(9, 17)], [(6, 9), (18, 23)]),
+    6: ([(9, 17)], [(6, 9), (18, 23)]),
+    7: ([(9, 17)], [(6, 9), (18, 23)]),
+    8: ([(9, 17)], [(6, 9), (18, 23)]),
+    9: ([(10, 16)], [(6, 9), (17, 23)]),
+    10: ([(10, 16)], [(7, 9), (16, 23)]),
+    11: ([(23, 24), (0, 6)], [(7, 9), (14, 21)]),
+    12: ([(23, 24), (0, 6)], [(7, 10), (13, 20)]),
+}
+
+
+def _hours(ranges: list[tuple[int, int]]) -> set[int]:
+    return {hour for start, end in ranges for hour in range(start, end)}
+
+
+@pytest.mark.parametrize("month", list(ENEA_SCHEDULE))
+def test_enea_monthly_schedule_matches_the_price_list(
+    tariff_registry: TariffRegistry, month: int
+) -> None:
+    enea = tariff_registry.get("enea_g13active")
+    recommended, restricted = (_hours(ranges) for ranges in ENEA_SCHEDULE[month])
+    expected = [
+        Zone.NIGHT
+        if hour in recommended
+        else Zone.DAY_PEAK
+        if hour in restricted
+        else Zone.DAY_OFFPEAK
+        for hour in range(24)
+    ]
+    # Harmonogram jest wspolny dla dni roboczych i wolnych.
+    for day in (date(2026, month, 14), date(2026, month, 15), date(2026, month, 16)):
+        assert _zones_of_day(enea, day) == expected, f"miesiac {month}, {day}"
+
+
+@pytest.mark.parametrize(
+    ("zone", "energy", "distribution"),
+    [
+        (Zone.NIGHT, 0.3410, 0.0898),
+        (Zone.DAY_OFFPEAK, 0.6089, 0.3021),
+        (Zone.DAY_PEAK, 0.7915, 0.3729),
+    ],
+)
+def test_enea_rates(
+    tariff_registry: TariffRegistry, zone: Zone, energy: float, distribution: float
+) -> None:
+    enea = tariff_registry.get("enea_g13active")
+    for day in (WINTER_WORKDAY, SUMMER_SATURDAY):
+        points = [point for point in enea.daily_curve(day).points if point.zone is zone]
+        assert points
+        assert all(point.energy == pytest.approx(energy) for point in points)
+        assert all(point.distribution == pytest.approx(distribution) for point in points)
+    assert enea.definition.fixed_fees.total_monthly == pytest.approx(17.91 + 19.61)
+
+
+# ----------------------------------------------------------------------
+# Walidacja rozszerzonego formatu
+# ----------------------------------------------------------------------
+def _tauron_raw(data_dir: Path) -> dict[str, Any]:
+    raw: dict[str, Any] = json.loads(
+        (data_dir / "tariffs" / "tauron_g13s.json").read_text(encoding="utf-8")
+    )
+    return raw
+
+
+def test_energy_prices_must_use_exactly_one_form(data_dir: Path) -> None:
+    raw = _tauron_raw(data_dir)
+    raw["energy_zone_prices"] = {
+        key.value: {"night": 0.5, "day_offpeak": 0.5, "day_peak": 0.5} for key in PriceSetKey
+    }
+    with pytest.raises(ValidationError, match="dokladnie jednym polem"):
+        TariffDefinition.model_validate(raw)
+
+
+def test_season_schedule_is_required_without_full_monthly_schedule(data_dir: Path) -> None:
+    raw = _tauron_raw(data_dir)
+    del raw["distribution"]["zone_schedule"]["summer"]
+    raw["distribution"]["monthly_zone_schedule"] = {"5": ["night"] * 24}
+    with pytest.raises(ValidationError, match="sezonu summer"):
+        TariffDefinition.model_validate(raw)
+
+
+def test_schedule_zones_must_be_priced(data_dir: Path) -> None:
+    raw = _tauron_raw(data_dir)
+    raw["distribution"]["price_set_zone_schedule"] = {"winter_holiday": ["night"] * 24}
+    del raw["distribution"]["rates"]["winter_holiday"]["night"]
+    with pytest.raises(ValidationError, match="winter_holiday nie definiuje stawek"):
+        TariffDefinition.model_validate(raw)

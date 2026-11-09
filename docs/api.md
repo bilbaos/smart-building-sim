@@ -10,9 +10,9 @@ dostepna pod `/docs`, a schemat pod `/openapi.json`. Sprawdzenie stanu aplikacji
 | --- | --- |
 | `GET /api/scenarios` | Lista `ScenarioSummary`: powierzchnia, liczba domownikow, moc umowna, pasmo komfortu, liczba urzadzen, obecnosc pompy ciepla, PV i magazynu oraz flaga `custom` (budynek utworzony w kreatorze). Obejmuje budynki wbudowane i budynki uzytkownika. |
 | `GET /api/scenarios/{scenario_id}` | Pelna konfiguracja scenariusza (`ScenarioConfig`) z parametrami budynku i wszystkich urzadzen. |
-| `GET /api/tariffs` | Lista `TariffSummary` (jedna pozycja - `tauron_g13s`, jedyna taryfa symulatora): nazwa, waluta, emisyjnosc, cena odsprzedazy, suma oplat stalych. |
-| `GET /api/tariffs/{tariff_id}` | Pelna definicja taryfy: cztery zestawy 24 stawek godzinowych, harmonogram stref, stawki dystrybucyjne, oplaty stale. |
-| `GET /api/tariffs/{tariff_id}/curve?day=RRRR-MM-DD` | Dobowa krzywa cen z podzialem na strefy plus wartosc minimalna, maksymalna i srednia. Domyslnie dzien biezacy. |
+| `GET /api/tariffs` | Lista `TariffSummary` - `enea_g13active`, `energa_g12r`, `pge_g12w`, `tauron_g13s` (domyslna): nazwa, waluta, emisyjnosc, cena odsprzedazy, suma oplat stalych oraz `zone_labels` - strefy wystepujace w taryfie z nazwami sprzedawcy. |
+| `GET /api/tariffs/{tariff_id}` | Pelna definicja taryfy: ceny energii (godzinowe albo wg stref), harmonogramy stref (sezonowy, dla zestawu cen, miesieczny), stawki dystrybucyjne, oplaty stale, nazwy stref. |
+| `GET /api/tariffs/{tariff_id}/curve?day=RRRR-MM-DD` | Dobowa krzywa cen z podzialem na strefy (`zone`, `zone_label` w nazewnictwie taryfy) plus wartosc minimalna, maksymalna i srednia. Domyslnie dzien biezacy. |
 | `GET /api/strategies` | Lista `StrategyView`: `baseline` (bez optymalizacji) i `optimized` (planer regulowy). |
 
 ## Katalog urzadzen
@@ -54,6 +54,7 @@ Uruchamia pojedynczy przebieg. Zadanie (`SimulationRequest`):
 | Pole | Domyslnie | Znaczenie |
 | --- | --- | --- |
 | `scenario_id` | `"default"` | identyfikator scenariusza |
+| `tariff_id` | `"tauron_g13s"` | taryfa rozliczenia; nieznana taryfa - `404` |
 | `strategy` | `"optimized"` | `baseline` albo `optimized` |
 | `start` | ostatnie zamkniete okno | poczatek okresu (`null` - wyliczany) |
 | `days` | `7.0` | dlugosc okresu (0 < dni <= 366) |
@@ -91,7 +92,7 @@ przebieg (`comfort_min_c`, `comfort_max_c`).
 
 | Metoda i sciezka | Opis |
 | --- | --- |
-| `POST /api/comparisons` | Przelicza pare przebiegow na wspolnych danych wejsciowych i zwraca `ComparisonReport`. Pola zadania jak w `SimulationRequest` (w tym pasmo komfortu, wspolne dla obu przebiegow), z `baseline_strategy` i `optimized_strategy` w miejsce `strategy`. |
+| `POST /api/comparisons` | Przelicza pare przebiegow na wspolnych danych wejsciowych i zwraca `ComparisonReport`. Pola zadania jak w `SimulationRequest` (w tym `tariff_id` i pasmo komfortu, wspolne dla obu przebiegow), z `baseline_strategy` i `optimized_strategy` w miejsce `strategy`. |
 | `GET /api/comparisons?limit=` | Lista zapisanych porownan (`ComparisonSummary`) z oszczednoscia i flaga `comparable`; `limit` od 1 do 500 (domyslnie 50). |
 | `GET /api/comparisons/{comparison_id}` | Pelne porownanie: oba raporty, oszczednosci, uwagi interpretacyjne. |
 | `GET /api/comparisons/{comparison_id}/export` | Zestawienie wskaznikow w formacie CSV. |

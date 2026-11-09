@@ -20,7 +20,7 @@ import {
 
 import type { PricePoint } from '@/api/types';
 import { formatPrice } from '@/lib/format';
-import { zoneStyle } from '@/lib/zones';
+import { zoneLabel, zoneLabelsFromPoints, zoneStyle } from '@/lib/zones';
 
 import { AXIS_STYLE, ChartLegend, ChartTooltip, GRID_STYLE, LegendItem } from './common';
 
@@ -43,6 +43,7 @@ export function PriceChart({ points, currentHour, height = 220 }: PriceChartProp
   }));
 
   const usedZones = Array.from(new Set(points.map((point) => point.zone)));
+  const labels = zoneLabelsFromPoints(points);
 
   return (
     <div>
@@ -88,7 +89,7 @@ export function PriceChart({ points, currentHour, height = 220 }: PriceChartProp
 
       <ChartLegend>
         {usedZones.map((zone) => (
-          <LegendItem key={zone} color={zoneStyle(zone).color} label={zoneStyle(zone).label} />
+          <LegendItem key={zone} color={zoneStyle(zone).color} label={zoneLabel(zone, labels)} />
         ))}
       </ChartLegend>
     </div>

@@ -2,7 +2,8 @@
  * Prezentacja stref taryfowych.
  *
  * Kolory sa wspolne dla wykresow, legendy i kafelkow, dzieki czemu strefa nocna
- * wyglada tak samo w kazdym miejscu interfejsu.
+ * wyglada tak samo w kazdym miejscu interfejsu. Identyfikatory stref sa wspolne dla
+ * wszystkich taryf, a nazwy pochodza z taryfy (``zone_label``, ``zone_labels``).
  */
 
 import type { DeviceState, Zone } from '@/api/types';
@@ -32,6 +33,26 @@ export const ZONE_STYLES: Record<Zone, ZoneStyle> = {
 };
 
 export const zoneStyle = (zone: Zone): ZoneStyle => ZONE_STYLES[zone] ?? ZONE_STYLES.day_peak;
+
+/** Nazwy stref nadane przez sprzedawce (np. "zalecany pobor" w Enea G13active). */
+export type ZoneLabels = Partial<Record<Zone, string>>;
+
+/** Nazwa strefy w nomenklaturze taryfy; bez etykiet taryfy - nazwa strefy G13s. */
+export const zoneLabel = (zone: Zone, labels?: ZoneLabels): string => {
+  const label = labels?.[zone];
+  return label ? label.charAt(0).toUpperCase() + label.slice(1) : zoneStyle(zone).label;
+};
+
+/** Nazwy stref taryfy w stalej kolejnosci identyfikatorow: noc, pozaszczyt, szczyt. */
+export const tariffZoneNames = (labels: ZoneLabels): string =>
+  (Object.keys(ZONE_STYLES) as Zone[])
+    .map((zone) => labels[zone])
+    .filter((label): label is string => Boolean(label))
+    .join(', ');
+
+export const zoneLabelsFromPoints = (
+  points: ReadonlyArray<{ zone: Zone; zone_label: string }>,
+): ZoneLabels => Object.fromEntries(points.map((point) => [point.zone, point.zone_label]));
 
 export interface StateStyle {
   label: string;

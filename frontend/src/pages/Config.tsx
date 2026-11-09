@@ -1,9 +1,10 @@
 /**
  * Konfigurator przebiegu.
  *
- * Formularz jest budowany z katalogu backendu (scenariusze, strategie), wiec lista
- * opcji nie jest powielona w kodzie interfejsu. Rozliczenie zawsze odbywa sie w
- * taryfie TAURON G13s - backend udostepnia tylko ja. Uruchomic mozna dwie rzeczy:
+ * Formularz jest budowany z katalogu backendu (scenariusze, taryfy, strategie), wiec
+ * lista opcji nie jest powielona w kodzie interfejsu. Domyslna taryfa to TAURON G13s -
+ * punkt odniesienia, z ktorym porownywane sa oferty PGE, Enea i Energa (to samo ziarno
+ * i okres daja te same dane wejsciowe w kazdej taryfie). Uruchomic mozna dwie rzeczy:
  * pojedynczy przebieg (wsadowy albo na zywo) oraz porownanie pary scenariuszy na
  * wspolnych danych wejsciowych - to drugie jest wlasciwym eksperymentem pracy, dlatego
  * jest domyslnie wyroznione.
@@ -26,9 +27,11 @@ import {
   resolveComfortBand,
 } from '@/lib/comfortBand';
 import { formatKw, formatNumber, formatPln, formatPrice, formatTemp } from '@/lib/format';
+import { tariffZoneNames } from '@/lib/zones';
 import { useSimulationStore } from '@/store/useSimulationStore';
 
 const DAY_OPTIONS = [1, 3, 7, 14, 30];
+const DEFAULT_TARIFF_ID = 'tauron_g13s';
 
 export function Config() {
   const navigate = useNavigate();
@@ -42,6 +45,7 @@ export function Config() {
   );
 
   const [scenarioId, setScenarioId] = useState('');
+  const [tariffId, setTariffId] = useState('');
   const [strategy, setStrategy] = useState('');
   const [startDay, setStartDay] = useState('');
   const [days, setDays] = useState(7);
@@ -50,9 +54,16 @@ export function Config() {
   const [speed, setSpeed] = useState(60);
 
   const scenarios = catalog.data?.[0] ?? [];
-  const tariff = catalog.data?.[1][0] ?? null;
-  const tariffId = tariff?.id ?? '';
+  const tariffs = useMemo(() => catalog.data?.[1] ?? [], [catalog.data]);
+  const tariff = tariffs.find((item) => item.id === tariffId) ?? null;
   const strategies = catalog.data?.[2] ?? [];
+
+  useEffect(() => {
+    if (tariffs.length > 0 && !tariffId) {
+      const fallback = tariffs.find((item) => item.id === DEFAULT_TARIFF_ID) ?? tariffs[0];
+      setTariffId(fallback.id);
+    }
+  }, [tariffs, tariffId]);
 
   useEffect(() => {
     if (scenarios.length > 0 && !scenarioId) {
@@ -92,6 +103,7 @@ export function Config() {
   const simulation = useAction(() =>
     api.createSimulation({
       scenario_id: scenarioId,
+      tariff_id: tariffId,
       strategy,
       start: startDay ? `${startDay}T00:00:00` : null,
       days,
@@ -105,6 +117,7 @@ export function Config() {
   const comparison = useAction(() =>
     api.createComparison({
       scenario_id: scenarioId,
+      tariff_id: tariffId,
       start: startDay ? `${startDay}T00:00:00` : null,
       days,
       seed,
@@ -112,7 +125,7 @@ export function Config() {
     }),
   );
 
-  const ready = Boolean(scenarioId && strategy) && comfort.error === null;
+  const ready = Boolean(scenarioId && tariffId && strategy) && comfort.error === null;
   const busy = simulation.pending || comparison.pending;
 
   const runSimulation = async () => {
@@ -164,10 +177,21 @@ export function Config() {
                 </select>
               </label>
 
-              <div className="block">
+              <label className="block">
                 <span className="field-label">Taryfa</span>
-                <p className="field-input text-slate-300">{tariff?.name ?? '-'}</p>
-              </div>
+                <select
+                  className="field-input"
+                  value={tariffId}
+                  onChange={(event) => setTariffId(event.target.value)}
+                >
+                  {tariffs.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                      {item.id === DEFAULT_TARIFF_ID ? ' (odniesienie)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             {scenario && (
@@ -182,6 +206,7 @@ export function Config() {
               <p className="mt-1 text-xs text-slate-500">
                 {tariff.description} Oplaty stale {formatPln(tariff.fixed_fees_monthly_pln)}/mies.,
                 emisyjnosc {formatNumber(tariff.co2_intensity_kg_per_kwh, 3)} kg CO2/kWh.
+                {' '}Strefy: {tariffZoneNames(tariff.zone_labels)}.
               </p>
             )}
           </Card>

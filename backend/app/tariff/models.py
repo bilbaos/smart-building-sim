@@ -56,13 +56,20 @@ class PriceSetKey(StrEnum):
 
 
 class Zone(StrEnum):
-    """Strefa dystrybucyjna taryfy G13s."""
+    """Strefa taryfy.
+
+    Identyfikatory pochodza z G13s, ale wspoldziela je wszystkie taryfy: kazda nadaje
+    im wlasne etykiety (``TariffDefinition.zone_labels``). W dni robocze ``day_peak``
+    oznacza strefe najdrozsza, a ``night`` i ``day_offpeak`` - strefy tansze, dzieki
+    czemu udzial energii kupionej w tanich strefach jest porownywalny miedzy taryfami.
+    """
 
     NIGHT = "night"
     DAY_OFFPEAK = "day_offpeak"
     DAY_PEAK = "day_peak"
 
 
+#: Etykiety stref G13s - domyslne dla taryf, ktore nie definiuja wlasnych.
 ZONE_LABELS_PL: dict[Zone, str] = {
     Zone.NIGHT: "nocna",
     Zone.DAY_OFFPEAK: "dzienna pozaszczytowa",
@@ -121,50 +128,95 @@ class FixedFees(BaseModel):
         return self.total_monthly * days / AVERAGE_DAYS_IN_MONTH
 
 
-class DistributionModel(BaseModel):
-    """Warstwa dystrybucyjna: harmonogram stref w dobie i stawki zmienne."""
+MONTHS = range(1, 13)
 
-    zone_schedule: dict[Season, list[Zone]]
+
+def _check_schedule_length(name: str, schedule: list[Zone]) -> None:
+    if len(schedule) != HOURS_IN_DAY:
+        raise ValueError(
+            f"Harmonogram stref {name} musi miec {HOURS_IN_DAY} pozycji, ma {len(schedule)}"
+        )
+
+
+def _check_zones_priced(key: PriceSetKey, used: set[Zone], priced: dict[Zone, float]) -> None:
+    missing = used - set(priced)
+    if missing:
+        names = ", ".join(sorted(zone.value for zone in missing))
+        raise ValueError(f"Zestaw {key.value} nie definiuje stawek dla stref: {names}")
+
+
+class DistributionModel(BaseModel):
+    """Warstwa dystrybucyjna: harmonogram stref w dobie i stawki zmienne.
+
+    Strefe godziny wyznacza pierwszy pasujacy harmonogram:
+
+    1. ``price_set_zone_schedule`` - dla zestawu cen (np. caly weekend w strefie
+       taniej w PGE G12w),
+    2. ``monthly_zone_schedule`` - dla miesiaca (np. Enea G13active, w ktorej
+       godziny stref zmieniaja sie co miesiac),
+    3. ``zone_schedule`` - dla sezonu (TAURON G13s).
+    """
+
+    zone_schedule: dict[Season, list[Zone]] = Field(default_factory=dict)
+    price_set_zone_schedule: dict[PriceSetKey, list[Zone]] = Field(default_factory=dict)
+    monthly_zone_schedule: dict[int, list[Zone]] = Field(default_factory=dict)
     rates: dict[PriceSetKey, dict[Zone, float]]
 
-    @field_validator("zone_schedule")
-    @classmethod
-    def _validate_schedule(cls, value: dict[Season, list[Zone]]) -> dict[Season, list[Zone]]:
-        for season in Season:
-            if season not in value:
-                raise ValueError(f"Brak harmonogramu stref dla sezonu {season.value}")
-            if len(value[season]) != HOURS_IN_DAY:
-                raise ValueError(
-                    f"Harmonogram stref dla {season.value} musi miec {HOURS_IN_DAY} pozycji, "
-                    f"ma {len(value[season])}"
-                )
-        return value
-
     @model_validator(mode="after")
-    def _validate_rates_cover_zones(self) -> DistributionModel:
+    def _validate_schedules(self) -> DistributionModel:
+        for season, schedule in self.zone_schedule.items():
+            _check_schedule_length(f"dla sezonu {season.value}", schedule)
+        for key, schedule in self.price_set_zone_schedule.items():
+            _check_schedule_length(f"dla zestawu {key.value}", schedule)
+        for month, schedule in self.monthly_zone_schedule.items():
+            if month not in MONTHS:
+                raise ValueError(f"Niepoprawny miesiac harmonogramu stref: {month}")
+            _check_schedule_length(f"dla miesiaca {month}", schedule)
+
+        if set(self.monthly_zone_schedule) != set(MONTHS):
+            for season in Season:
+                if season not in self.zone_schedule:
+                    raise ValueError(f"Brak harmonogramu stref dla sezonu {season.value}")
+
         for key in PriceSetKey:
             if key not in self.rates:
                 raise ValueError(f"Brak stawek dystrybucyjnych dla zestawu {key.value}")
-        for season, schedule in self.zone_schedule.items():
-            used = set(schedule)
-            for key in PriceSetKey:
-                if key.season is not season:
-                    continue
-                missing = used - set(self.rates[key])
-                if missing:
-                    names = ", ".join(sorted(zone.value for zone in missing))
-                    raise ValueError(f"Zestaw {key.value} nie definiuje stawek dla stref: {names}")
+            _check_zones_priced(key, self.zones_for_price_set(key), self.rates[key])
         return self
 
-    def zone_at(self, season: Season, hour: int) -> Zone:
-        return self.zone_schedule[season][hour % HOURS_IN_DAY]
+    def zones_for_price_set(self, key: PriceSetKey) -> set[Zone]:
+        """Strefy, ktore moga wystapic w dniu rozliczanym zestawem ``key``.
+
+        Harmonogram miesieczny nie zna granic sezonu, wiec jego strefy licza sie
+        do kazdego zestawu.
+        """
+        if key in self.price_set_zone_schedule:
+            return set(self.price_set_zone_schedule[key])
+        used = set(self.zone_schedule.get(key.season, []))
+        for schedule in self.monthly_zone_schedule.values():
+            used.update(schedule)
+        return used
+
+    def zone_for(self, key: PriceSetKey, month: int, hour: int) -> Zone:
+        hour %= HOURS_IN_DAY
+        if key in self.price_set_zone_schedule:
+            return self.price_set_zone_schedule[key][hour]
+        if month in self.monthly_zone_schedule:
+            return self.monthly_zone_schedule[month][hour]
+        return self.zone_schedule[key.season][hour]
 
     def rate_at(self, key: PriceSetKey, zone: Zone) -> float:
         return self.rates[key][zone]
 
 
 class TariffDefinition(BaseModel):
-    """Kompletna definicja taryfy wczytywana z pliku JSON."""
+    """Kompletna definicja taryfy wczytywana z pliku JSON.
+
+    Ceny energii podaje sie na jeden z dwoch sposobow: ``energy_prices`` - 24 stawki
+    godzinowe na zestaw (TAURON G13s), albo ``energy_zone_prices`` - stawka na strefe,
+    gdy cena sprzedawcy wynika wprost ze strefy, a godziny stref zmieniaja sie co
+    miesiac (Enea G13active).
+    """
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -176,15 +228,19 @@ class TariffDefinition(BaseModel):
     co2_intensity_kg_per_kwh: float = 0.65
     feed_in_price_pln_per_kwh: float = 0.0
     season: SeasonWindow = Field(default_factory=SeasonWindow)
-    energy_prices: dict[PriceSetKey, list[float]]
+    energy_prices: dict[PriceSetKey, list[float]] = Field(default_factory=dict)
+    energy_zone_prices: dict[PriceSetKey, dict[Zone, float]] = Field(default_factory=dict)
     distribution: DistributionModel
     fixed_fees: FixedFees = Field(default_factory=FixedFees)
+    zone_labels: dict[Zone, str] = Field(default_factory=lambda: dict(ZONE_LABELS_PL))
 
     @field_validator("energy_prices")
     @classmethod
     def _validate_energy_prices(
         cls, value: dict[PriceSetKey, list[float]]
     ) -> dict[PriceSetKey, list[float]]:
+        if not value:
+            return value
         for key in PriceSetKey:
             if key not in value:
                 raise ValueError(f"Brak cen energii dla zestawu {key.value}")
@@ -197,8 +253,36 @@ class TariffDefinition(BaseModel):
                 raise ValueError(f"Zestaw {key.value} zawiera ujemna stawke energii")
         return value
 
-    def energy_price_at(self, key: PriceSetKey, hour: int) -> float:
+    @field_validator("zone_labels")
+    @classmethod
+    def _complete_zone_labels(cls, value: dict[Zone, str]) -> dict[Zone, str]:
+        return {**ZONE_LABELS_PL, **value}
+
+    @model_validator(mode="after")
+    def _validate_energy_zone_prices(self) -> TariffDefinition:
+        if bool(self.energy_prices) == bool(self.energy_zone_prices):
+            raise ValueError(
+                "Ceny energii podaje sie dokladnie jednym polem: "
+                "energy_prices (godzinowo) albo energy_zone_prices (wg stref)"
+            )
+        if not self.energy_zone_prices:
+            return self
+        for key in PriceSetKey:
+            if key not in self.energy_zone_prices:
+                raise ValueError(f"Brak cen energii dla zestawu {key.value}")
+            prices = self.energy_zone_prices[key]
+            if any(price < 0 for price in prices.values()):
+                raise ValueError(f"Zestaw {key.value} zawiera ujemna stawke energii")
+            _check_zones_priced(key, self.distribution.zones_for_price_set(key), prices)
+        return self
+
+    def energy_price_at(self, key: PriceSetKey, hour: int, zone: Zone) -> float:
+        if self.energy_zone_prices:
+            return self.energy_zone_prices[key][zone]
         return self.energy_prices[key][hour % HOURS_IN_DAY]
+
+    def zone_label(self, zone: Zone) -> str:
+        return self.zone_labels[zone]
 
 
 class PricePoint(BaseModel):
@@ -209,18 +293,21 @@ class PricePoint(BaseModel):
     energy: float
     distribution: float
     zone: Zone
+    #: Nazwa strefy w nomenklaturze taryfy; puste pole - etykieta G13s.
+    zone_label: str = ""
     season: Season
     day_type: DayType
+
+    @model_validator(mode="after")
+    def _default_zone_label(self) -> PricePoint:
+        if not self.zone_label:
+            self.zone_label = ZONE_LABELS_PL[self.zone]
+        return self
 
     @computed_field
     @property
     def total(self) -> float:
         return round(self.energy + self.distribution, 6)
-
-    @computed_field
-    @property
-    def zone_label(self) -> str:
-        return ZONE_LABELS_PL[self.zone]
 
 
 class PriceCurve(BaseModel):

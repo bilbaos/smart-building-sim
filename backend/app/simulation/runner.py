@@ -38,7 +38,7 @@ from app.simulation.protocols import ApplianceRequestReceiver, ChargeRequestRece
 from app.simulation.world import WorldState
 from app.tariff.models import PriceCurve, Zone
 from app.tariff.provider import TariffProvider
-from app.tariff.registry import TARIFF_ID
+from app.tariff.registry import DEFAULT_TARIFF_ID
 
 TickCallback = Callable[["TickSample"], Awaitable[None] | None]
 
@@ -55,7 +55,7 @@ class SimulationConfig(BaseModel):
     """Parametry pojedynczego przebiegu."""
 
     scenario_id: str
-    tariff_id: str = TARIFF_ID
+    tariff_id: str = DEFAULT_TARIFF_ID
     strategy: str
     start: datetime
     days: float = 7.0

@@ -27,7 +27,7 @@ import { Badge, Card, EmptyState, ErrorBanner, Loader, MetricCard, ProgressBar }
 import { useAction, useInterval, useResource } from '@/hooks/useAsync';
 import { useSimulationSocket } from '@/hooks/useSimulationSocket';
 import { formatDateTime, formatKw, formatKwh, formatPln, formatPrice, formatTemp } from '@/lib/format';
-import { zoneStyle } from '@/lib/zones';
+import { zoneLabel, zoneLabelsFromPoints, zoneStyle } from '@/lib/zones';
 import { useSimulationStore } from '@/store/useSimulationStore';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -124,6 +124,7 @@ function RunView({ runId }: { runId: string }) {
     () => (tariffId ? api.tariffCurve(tariffId, day) : Promise.resolve(null)),
     [tariffId, day],
   );
+  const zoneLabels = useMemo(() => zoneLabelsFromPoints(curve.data?.points ?? []), [curve.data]);
 
   const setSpeed = useAction((value: number) => api.setSpeed(runId, value));
   const stop = useAction(() => api.stopRun(runId));
@@ -230,7 +231,7 @@ function RunView({ runId }: { runId: string }) {
           <MetricCard
             label="Cena biezaca"
             value={formatPrice(lastSample.price_total)}
-            hint={`strefa ${zoneStyle(lastSample.zone).label.toLowerCase()}`}
+            hint={`strefa ${zoneLabel(lastSample.zone, zoneLabels).toLowerCase()}`}
             accent={zoneStyle(lastSample.zone).cheap ? 'positive' : 'warning'}
           />
           <MetricCard
@@ -259,7 +260,7 @@ function RunView({ runId }: { runId: string }) {
         <div className="space-y-6">
           <Card title="Moc i cena">
             {samples.length > 0 ? (
-              <PowerChart samples={samples} />
+              <PowerChart samples={samples} zoneLabels={zoneLabels} />
             ) : (
               <EmptyState
                 title="Brak probek"

@@ -103,6 +103,8 @@ export interface TariffSummary {
   co2_intensity_kg_per_kwh: number;
   feed_in_price_pln_per_kwh: number;
   fixed_fees_monthly_pln: number;
+  /** Strefy wystepujace w taryfie z nazwami nadanymi przez sprzedawce. */
+  zone_labels: Partial<Record<Zone, string>>;
 }
 
 export interface ScenarioSummary {
@@ -447,6 +449,8 @@ export interface ComfortBandOverride {
 
 export interface SimulationRequest extends ComfortBandOverride {
   scenario_id: string;
+  /** Brak - taryfa domyslna backendu (TAURON G13s). */
+  tariff_id?: string;
   strategy: string;
   start?: string | null;
   days: number;
@@ -461,6 +465,7 @@ export interface SimulationRequest extends ComfortBandOverride {
 
 export interface ComparisonRequest extends ComfortBandOverride {
   scenario_id: string;
+  tariff_id?: string;
   start?: string | null;
   days: number;
   seed: number;

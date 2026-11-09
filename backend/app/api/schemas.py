@@ -15,7 +15,7 @@ from app.catalog.composer import BuildingFields, BuildingSpec, PreviewParameter
 from app.catalog.models import ID_PATTERN, DeviceCategory
 from app.metrics.report import RunReport
 from app.simulation.runner import SimulationMode, TickSample
-from app.tariff.models import DayType, PricePoint, Season
+from app.tariff.models import DayType, PricePoint, Season, Zone
 
 
 class RunSummary(BaseModel):
@@ -114,6 +114,8 @@ class TariffSummary(BaseModel):
     co2_intensity_kg_per_kwh: float
     feed_in_price_pln_per_kwh: float
     fixed_fees_monthly_pln: float
+    #: Strefy wystepujace w taryfie z nazwami nadanymi przez sprzedawce.
+    zone_labels: dict[Zone, str] = Field(default_factory=dict)
 
 
 class TariffCurveResponse(BaseModel):
