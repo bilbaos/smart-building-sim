@@ -22,7 +22,7 @@ from app.control.registry import available_strategies
 from app.services.simulation_service import ScenarioNotFoundError, SimulationService
 from app.simulation.factory import build_devices
 from app.simulation.scenario import ScenarioConfig
-from app.tariff.models import PriceSetKey, TariffDefinition, Zone
+from app.tariff.models import TariffDefinition
 from app.tariff.registry import TariffNotFoundError, TariffRegistry
 
 tariffs_router = APIRouter(prefix="/tariffs", tags=["taryfy"])
@@ -41,7 +41,7 @@ def list_tariffs(registry: TariffRegistry = Depends(get_tariffs)) -> list[Tariff
 
 @tariffs_router.get("/{tariff_id}", response_model=TariffDefinition)
 def get_tariff(tariff_id: str, registry: TariffRegistry = Depends(get_tariffs)) -> TariffDefinition:
-    """Pelna definicja taryfy wraz z 24 stawkami godzinowymi kazdego zestawu."""
+    """Pelna definicja taryfy w formacie pliku: oplaty stale, strefy, cenniki, harmonogram."""
     try:
         return registry.get(tariff_id).definition
     except TariffNotFoundError as exc:
@@ -62,7 +62,7 @@ def get_tariff_curve(
 
     target = day or date.today()
     curve = provider.daily_curve(target)
-    season, day_type, _ = provider.classify(target)
+    season, day_type = provider.classify(target)
     totals = curve.totals()
 
     return TariffCurveResponse(
@@ -88,15 +88,8 @@ def _summarize_tariff(definition: TariffDefinition) -> TariffSummary:
         co2_intensity_kg_per_kwh=definition.co2_intensity_kg_per_kwh,
         feed_in_price_pln_per_kwh=definition.feed_in_price_pln_per_kwh,
         fixed_fees_monthly_pln=definition.fixed_fees.total_monthly,
-        zone_labels={zone: definition.zone_label(zone) for zone in _used_zones(definition)},
+        zone_labels={zone: definition.zone_label(zone) for zone in definition.used_zones()},
     )
-
-
-def _used_zones(definition: TariffDefinition) -> list[Zone]:
-    used: set[Zone] = set()
-    for key in PriceSetKey:
-        used |= definition.distribution.zones_for_price_set(key)
-    return [zone for zone in Zone if zone in used]
 
 
 # ----------------------------------------------------------------------

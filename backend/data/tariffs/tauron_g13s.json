@@ -1,73 +1,103 @@
 {
   "id": "tauron_g13s",
   "name": "TAURON Tanie Godziny (G13s)",
-  "description": "Oferta trzystrefowa z czterema zestawami cen (zima/lato x dzien roboczy/wolny). Ceny sprzedazy energii i skladnik zmienny stawki sieciowej (brutto) wg materialu TAURON 'Tanie godziny - jak dziala taryfa G13s' (08/2026). Zima (1.10-31.03): 7-10 i 15-21 szczyt, 10-15 pozaszczytowa, 21-7 noc. Lato (1.04-30.09): 7-9 i 17-21 szczyt, 9-17 pozaszczytowa, 21-7 noc.",
+  "description": "Oferta trzystrefowa z czterema cennikami: zima/lato x dzien roboczy/wolny. Latem najtansze jest poludnie, a noc jest droga.",
+  "valid_from": "2026-08-01",
+  "sources": [
+    "TAURON 'Tanie godziny - jak dziala taryfa G13s' (08/2026) - energia i skladnik zmienny stawki sieciowej"
+  ],
   "currency": "PLN",
   "prices_include_vat": true,
   "co2_intensity_kg_per_kwh": 0.65,
   "feed_in_price_pln_per_kwh": 0.35,
-  "season": {
-    "summer_start": "04-01",
-    "summer_end": "09-30"
-  },
-  "energy_prices": {
-    "winter_workday": [
-      0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089,
-      0.8723, 0.8723, 0.8723,
-      0.6827, 0.6827, 0.6827, 0.6827, 0.6827,
-      0.8723, 0.8723, 0.8723, 0.8723, 0.8723, 0.8723,
-      0.6089, 0.6089, 0.6089
-    ],
-    "winter_holiday": [
-      0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089, 0.6089,
-      0.5258, 0.5258, 0.5258,
-      0.4121, 0.4121, 0.4121, 0.4121, 0.4121,
-      0.5258, 0.5258, 0.5258, 0.5258, 0.5258, 0.5258,
-      0.6089, 0.6089, 0.6089
-    ],
-    "summer_workday": [
-      0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212,
-      0.8723, 0.8723,
-      0.3383, 0.3383, 0.3383, 0.3383, 0.3383, 0.3383, 0.3383, 0.3383,
-      0.8723, 0.8723, 0.8723, 0.8723,
-      0.6212, 0.6212, 0.6212
-    ],
-    "summer_holiday": [
-      0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212, 0.6212,
-      0.3526, 0.3526,
-      0.1390, 0.1390, 0.1390, 0.1390, 0.1390, 0.1390, 0.1390, 0.1390,
-      0.3526, 0.3526, 0.3526, 0.3526,
-      0.6212, 0.6212, 0.6212
-    ]
-  },
-  "distribution": {
-    "zone_schedule": {
-      "winter": [
-        "night", "night", "night", "night", "night", "night", "night",
-        "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "night", "night", "night"
-      ],
-      "summer": [
-        "night", "night", "night", "night", "night", "night", "night",
-        "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak",
-        "night", "night", "night"
-      ]
-    },
-    "rates": {
-      "winter_workday": { "day_offpeak": 0.2459, "day_peak": 0.4098, "night": 0.1346 },
-      "winter_holiday": { "day_offpeak": 0.1476, "day_peak": 0.2411, "night": 0.1346 },
-      "summer_workday": { "day_offpeak": 0.1230, "day_peak": 0.3496, "night": 0.1346 },
-      "summer_holiday": { "day_offpeak": 0.0492, "day_peak": 0.1446, "night": 0.1346 }
-    }
-  },
+
   "fixed_fees": {
     "network_fixed_monthly": 13.36,
     "subscription_monthly": 5.61,
     "trade_monthly": 29.50
-  }
+  },
+
+  "zones": {
+    "night": "nocna",
+    "day_offpeak": "dzienna pozaszczytowa",
+    "day_peak": "dzienna szczytowa"
+  },
+
+  "price_sets": {
+    "winter_workday": {
+      "label": "Zima - dzien roboczy",
+      "rates": {
+        "night":       { "energy": 0.6089, "distribution": 0.1346 },
+        "day_offpeak": { "energy": 0.6827, "distribution": 0.2459 },
+        "day_peak":    { "energy": 0.8723, "distribution": 0.4098 }
+      }
+    },
+    "winter_holiday": {
+      "label": "Zima - dzien wolny",
+      "rates": {
+        "night":       { "energy": 0.6089, "distribution": 0.1346 },
+        "day_offpeak": { "energy": 0.4121, "distribution": 0.1476 },
+        "day_peak":    { "energy": 0.5258, "distribution": 0.2411 }
+      }
+    },
+    "summer_workday": {
+      "label": "Lato - dzien roboczy",
+      "rates": {
+        "night":       { "energy": 0.6212, "distribution": 0.1346 },
+        "day_offpeak": { "energy": 0.3383, "distribution": 0.1230 },
+        "day_peak":    { "energy": 0.8723, "distribution": 0.3496 }
+      }
+    },
+    "summer_holiday": {
+      "label": "Lato - dzien wolny",
+      "rates": {
+        "night":       { "energy": 0.6212, "distribution": 0.1346 },
+        "day_offpeak": { "energy": 0.1390, "distribution": 0.0492 },
+        "day_peak":    { "energy": 0.3526, "distribution": 0.1446 }
+      }
+    }
+  },
+
+  "schedule": [
+    {
+      "months": [1, 2, 3, 10, 11, 12],
+      "days": "workday",
+      "price_set": "winter_workday",
+      "hours": {
+        "night": ["21-7"],
+        "day_peak": ["7-10", "15-21"],
+        "day_offpeak": ["10-15"]
+      }
+    },
+    {
+      "months": [1, 2, 3, 10, 11, 12],
+      "days": "holiday",
+      "price_set": "winter_holiday",
+      "hours": {
+        "night": ["21-7"],
+        "day_peak": ["7-10", "15-21"],
+        "day_offpeak": ["10-15"]
+      }
+    },
+    {
+      "months": [4, 5, 6, 7, 8, 9],
+      "days": "workday",
+      "price_set": "summer_workday",
+      "hours": {
+        "night": ["21-7"],
+        "day_peak": ["7-9", "17-21"],
+        "day_offpeak": ["9-17"]
+      }
+    },
+    {
+      "months": [4, 5, 6, 7, 8, 9],
+      "days": "holiday",
+      "price_set": "summer_holiday",
+      "hours": {
+        "night": ["21-7"],
+        "day_peak": ["7-9", "17-21"],
+        "day_offpeak": ["9-17"]
+      }
+    }
+  ]
 }

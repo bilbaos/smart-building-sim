@@ -410,15 +410,38 @@ Oplaty stale: sieciowa 24,81, abonament 5,71 zl/mies., brak oplaty handlowej.
 
 ### Format definicji taryfy
 
-`TariffDefinition` opisuje cztery zestawy cen (zima/lato x dzien roboczy/wolny),
-harmonogram stref (`night`, `day_offpeak`, `day_peak`), stawki dystrybucyjne dla kazdej
-strefy i zestawu, oplaty stale, cene odsprzedazy energii, wspolczynnik emisyjnosci oraz
-nazwy stref w nomenklaturze sprzedawcy (`zone_labels`). Ceny energii sa podawane godzinowo
-(`energy_prices`, 24 stawki na zestaw - TAURON, PGE, Energa) albo wg strefy
-(`energy_zone_prices` - Enea, w ktorej godziny stref zmieniaja sie co miesiac). Strefe
-godziny wyznacza pierwszy pasujacy harmonogram: dla zestawu cen
-(`price_set_zone_schedule`, np. dzien wolny w PGE), dla miesiaca (`monthly_zone_schedule`,
-Enea) albo dla sezonu (`zone_schedule`).
+Wszystkie pliki taryf maja ten sam uklad (`TariffDefinition`):
+
+| Pole | Zawartosc |
+| --- | --- |
+| `id`, `name`, `description` | identyfikator, nazwa i opis oferty |
+| `valid_from`, `sources` | data, od ktorej obowiazuja stawki, i dokumenty zrodlowe (informacyjnie) |
+| `currency`, `prices_include_vat` | waluta i informacja, ze ceny sa brutto |
+| `co2_intensity_kg_per_kwh`, `feed_in_price_pln_per_kwh` | emisyjnosc i cena odsprzedazy energii |
+| `fixed_fees` | oplaty stale miesieczne: `network_fixed_monthly`, `subscription_monthly`, `trade_monthly` |
+| `zones` | strefy taryfy z nazwami sprzedawcy |
+| `price_sets` | cenniki: dla kazdej strefy jedna cena energii (`energy`) i jedna stawka dystrybucji (`distribution`) |
+| `schedule` | reguly: miesiace (`months`), dni (`days`: `workday`, `holiday`, `all`), cennik (`price_set`) i godziny stref (`hours`) |
+
+Godziny stref sa zapisane przedzialami jak w cennikach: `"10-15"` to godziny 10:00-15:00,
+`"22-6"` przechodzi przez polnoc, `"0-24"` to cala doba. TAURON ma cztery cenniki i cztery
+reguly (zima/lato x dzien roboczy/wolny), PGE - jeden cennik i trzy reguly (dni wolne w
+calosci w strefie nocnej), Enea - jeden cennik i dziewiec regul miesiecznych, Energa - jeden
+cennik i jedna regule na caly rok. Sezon w krzywej cen (lato kwiecien-wrzesien) jest tylko
+informacja dla interfejsu; o cenach decyduje harmonogram.
+
+Zmiana ceny to zmiana jednej liczby: stawki strefy w `price_sets` albo oplaty w
+`fixed_fees`. Przy wczytaniu pliku sprawdzane jest, ze:
+
+- godziny kazdej reguly pokrywaja cala dobe i sie nie nakladaja,
+- kazdy miesiac i rodzaj dnia ma dokladnie jedna regule,
+- regula wskazuje istniejacy cennik, a cennik ma stawki wszystkich stref reguly,
+- kazda strefa z harmonogramu ma nazwe w `zones` (i odwrotnie),
+- ceny i oplaty nie sa ujemne.
+
+Blad w pliku zatrzymuje uruchomienie z komunikatem wskazujacym regule i godziny.
+`GET /api/tariffs/{tariff_id}` zwraca definicje w tym samym formacie, w jakim jest zapisana
+w pliku.
 
 Identyfikatory stref sa wspolne dla wszystkich taryf: `day_peak` to strefa najdrozsza dnia
 roboczego, a `night` i `day_offpeak` - strefy tansze. Dzieki temu wskaznik "udzial tanich

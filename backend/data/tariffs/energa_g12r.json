@@ -1,78 +1,47 @@
 {
   "id": "energa_g12r",
   "name": "Energa G12r (Ekonomiczna Dolina)",
-  "description": "Oferta dwustrefowa z tym samym podzialem doby przez caly rok i we wszystkie dni tygodnia: 22-7 i 13-16 strefa pozaszczytowa, 7-13 i 16-22 strefa szczytowa. Ceny brutto: energia wg Taryfy ENERGA-OBROT dla grup G od 1.01.2026 (szczyt 0,8262, poza szczytem 0,3772 zl/kWh), skladnik zmienny i oplaty stale wg informacji o stawkach brutto Energa-Operator od 1.02.2026 (przylacze 3-fazowe, rozliczenie miesieczne). Stawka jakosciowa, oplata OZE, kogeneracyjna i mocowa sa pominiete - sa takie same u wszystkich sprzedawcow.",
+  "description": "Oferta dwustrefowa z tym samym podzialem doby przez caly rok i we wszystkie dni tygodnia.",
+  "valid_from": "2026-02-01",
+  "sources": [
+    "Taryfa ENERGA-OBROT dla grup G od 1.01.2026 - energia",
+    "Informacja o stawkach brutto Energa-Operator od 1.02.2026 - skladnik zmienny i oplaty stale (przylacze 3-fazowe, rozliczenie miesieczne)"
+  ],
   "currency": "PLN",
   "prices_include_vat": true,
   "co2_intensity_kg_per_kwh": 0.65,
   "feed_in_price_pln_per_kwh": 0.35,
-  "season": {
-    "summer_start": "04-01",
-    "summer_end": "09-30"
-  },
-  "energy_prices": {
-    "winter_workday": [
-      0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772
-    ],
-    "winter_holiday": [
-      0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772
-    ],
-    "summer_workday": [
-      0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772
-    ],
-    "summer_holiday": [
-      0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772, 0.3772,
-      0.8262, 0.8262, 0.8262, 0.8262, 0.8262, 0.8262,
-      0.3772, 0.3772
-    ]
-  },
-  "distribution": {
-    "zone_schedule": {
-      "winter": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak"
-      ],
-      "summer": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak"
-      ]
-    },
-    "rates": {
-      "winter_workday": { "day_offpeak": 0.1081, "day_peak": 0.4477 },
-      "winter_holiday": { "day_offpeak": 0.1081, "day_peak": 0.4477 },
-      "summer_workday": { "day_offpeak": 0.1081, "day_peak": 0.4477 },
-      "summer_holiday": { "day_offpeak": 0.1081, "day_peak": 0.4477 }
-    }
-  },
+
   "fixed_fees": {
     "network_fixed_monthly": 24.81,
     "subscription_monthly": 5.71,
     "trade_monthly": 0.0
   },
-  "zone_labels": {
+
+  "zones": {
     "day_offpeak": "pozaszczytowa",
     "day_peak": "szczytowa"
-  }
+  },
+
+  "price_sets": {
+    "standard": {
+      "label": "Caly rok",
+      "rates": {
+        "day_offpeak": { "energy": 0.3772, "distribution": 0.1081 },
+        "day_peak":    { "energy": 0.8262, "distribution": 0.4477 }
+      }
+    }
+  },
+
+  "schedule": [
+    {
+      "months": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "day_offpeak": ["22-7", "13-16"],
+        "day_peak": ["7-13", "16-22"]
+      }
+    }
+  ]
 }

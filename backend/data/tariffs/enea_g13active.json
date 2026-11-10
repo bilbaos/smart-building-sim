@@ -1,143 +1,130 @@
 {
   "id": "enea_g13active",
   "name": "Enea EneoPewnosc G13active",
-  "description": "Oferta trzystrefowa z harmonogramem stref zmieniajacym sie co miesiac, wspolnym dla wszystkich dni tygodnia. Strefy: zalecany pobor (zima 23-6, marzec-pazdziernik okno w srodku dnia), zalecane ograniczanie (poranny i popoludniowo-wieczorny szczyt) i pozostale godziny. Ceny brutto: energia wg cennika EneoPewnosc (0,3410 / 0,6089 / 0,7915 zl/kWh), skladnik zmienny i oplaty stale wg informacji o stawkach brutto Enea Operator na 1.10-31.12.2026 (przylacze 3-fazowe, rozliczenie miesieczne, abonament 0 zl od 1.10.2026, oplata handlowa z e-faktura). Oferta obowiazuje do 31.12.2026 - dla innych okresow symulacja przyjmuje te same stawki. Stawka jakosciowa, oplata OZE, kogeneracyjna i mocowa sa pominiete - sa takie same u wszystkich sprzedawcow.",
+  "description": "Oferta trzystrefowa z godzinami stref zmieniajacymi sie co miesiac, wspolnymi dla wszystkich dni tygodnia. Oferta obowiazuje do 31.12.2026 - dla innych okresow symulacja przyjmuje te same stawki.",
+  "valid_from": "2026-10-01",
+  "sources": [
+    "Cennik EneoPewnosc - energia",
+    "Informacja o stawkach brutto Enea Operator 1.10-31.12.2026 - skladnik zmienny i oplaty stale (przylacze 3-fazowe, rozliczenie miesieczne, oplata handlowa z e-faktura)"
+  ],
   "currency": "PLN",
   "prices_include_vat": true,
   "co2_intensity_kg_per_kwh": 0.65,
   "feed_in_price_pln_per_kwh": 0.35,
-  "season": {
-    "summer_start": "04-01",
-    "summer_end": "09-30"
-  },
-  "energy_zone_prices": {
-    "winter_workday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 },
-    "winter_holiday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 },
-    "summer_workday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 },
-    "summer_holiday": { "night": 0.3410, "day_offpeak": 0.6089, "day_peak": 0.7915 }
-  },
-  "distribution": {
-    "monthly_zone_schedule": {
-      "1": [
-        "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "night"
-      ],
-      "2": [
-        "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak",
-        "night"
-      ],
-      "3": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "day_offpeak",
-        "night", "night", "night", "night", "night", "night",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "4": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "day_offpeak",
-        "night", "night", "night", "night", "night", "night",
-        "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "5": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "night", "night", "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "6": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "night", "night", "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "7": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "night", "night", "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "8": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "night", "night", "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "9": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "day_offpeak",
-        "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "10": [
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak",
-        "day_offpeak",
-        "night", "night", "night", "night", "night", "night",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak"
-      ],
-      "11": [
-        "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak",
-        "night"
-      ],
-      "12": [
-        "night", "night", "night", "night", "night", "night",
-        "day_offpeak",
-        "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak", "day_peak",
-        "day_offpeak", "day_offpeak", "day_offpeak",
-        "night"
-      ]
-    },
-    "rates": {
-      "winter_workday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 },
-      "winter_holiday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 },
-      "summer_workday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 },
-      "summer_holiday": { "night": 0.0898, "day_offpeak": 0.3021, "day_peak": 0.3729 }
-    }
-  },
+
   "fixed_fees": {
     "network_fixed_monthly": 17.91,
     "subscription_monthly": 0.0,
     "trade_monthly": 19.61
   },
-  "zone_labels": {
+
+  "zones": {
     "night": "zalecany pobor",
     "day_offpeak": "pozostale godziny",
     "day_peak": "zalecane ograniczanie"
-  }
+  },
+
+  "price_sets": {
+    "standard": {
+      "label": "Caly rok",
+      "rates": {
+        "night":       { "energy": 0.3410, "distribution": 0.0898 },
+        "day_offpeak": { "energy": 0.6089, "distribution": 0.3021 },
+        "day_peak":    { "energy": 0.7915, "distribution": 0.3729 }
+      }
+    }
+  },
+
+  "schedule": [
+    {
+      "months": [1],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["23-6"],
+        "day_offpeak": ["6-7", "10-15", "20-23"],
+        "day_peak": ["7-10", "15-20"]
+      }
+    },
+    {
+      "months": [2],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["23-6"],
+        "day_offpeak": ["6-7", "9-16", "21-23"],
+        "day_peak": ["7-9", "16-21"]
+      }
+    },
+    {
+      "months": [3],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["10-16"],
+        "day_offpeak": ["9-10", "23-6"],
+        "day_peak": ["6-9", "16-23"]
+      }
+    },
+    {
+      "months": [4],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["10-16"],
+        "day_offpeak": ["9-10", "16-18", "23-6"],
+        "day_peak": ["6-9", "18-23"]
+      }
+    },
+    {
+      "months": [5, 6, 7, 8],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["9-17"],
+        "day_offpeak": ["17-18", "23-6"],
+        "day_peak": ["6-9", "18-23"]
+      }
+    },
+    {
+      "months": [9],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["10-16"],
+        "day_offpeak": ["9-10", "16-17", "23-6"],
+        "day_peak": ["6-9", "17-23"]
+      }
+    },
+    {
+      "months": [10],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["10-16"],
+        "day_offpeak": ["9-10", "23-7"],
+        "day_peak": ["7-9", "16-23"]
+      }
+    },
+    {
+      "months": [11],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["23-6"],
+        "day_offpeak": ["6-7", "9-14", "21-23"],
+        "day_peak": ["7-9", "14-21"]
+      }
+    },
+    {
+      "months": [12],
+      "days": "all",
+      "price_set": "standard",
+      "hours": {
+        "night": ["23-6"],
+        "day_offpeak": ["6-7", "10-13", "20-23"],
+        "day_peak": ["7-10", "13-20"]
+      }
+    }
+  ]
 }

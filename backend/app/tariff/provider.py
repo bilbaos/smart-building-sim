@@ -11,7 +11,6 @@ from app.tariff.models import (
     DayType,
     PriceCurve,
     PricePoint,
-    PriceSetKey,
     Season,
     TariffDefinition,
     Zone,
@@ -44,21 +43,20 @@ class TariffProvider:
     def name(self) -> str:
         return self.definition.name
 
-    def classify(self, day: date) -> tuple[Season, DayType, PriceSetKey]:
-        season = self.definition.season.season_for(day)
-        day_type = day_type_for(day, self.calendar)
-        return season, day_type, PriceSetKey.of(season, day_type)
+    def classify(self, day: date) -> tuple[Season, DayType]:
+        return Season.of_month(day.month), day_type_for(day, self.calendar)
 
     def price_at(self, moment: datetime) -> PricePoint:
         """Cena godziny zawierajacej ``moment`` (minuty i sekundy sa obcinane)."""
-        season, day_type, key = self.classify(moment.date())
-        hour = moment.hour
-        zone = self.definition.distribution.zone_for(key, moment.month, hour)
+        season, day_type = self.classify(moment.date())
+        rule = self.definition.rule_for(moment.month, day_type)
+        zone = rule.zone_at(moment.hour)
+        rate = self.definition.rate_for(rule, zone)
         return PricePoint(
             start=moment.replace(minute=0, second=0, microsecond=0),
-            hour=hour,
-            energy=self.definition.energy_price_at(key, hour, zone),
-            distribution=self.definition.distribution.rate_at(key, zone),
+            hour=moment.hour,
+            energy=rate.energy,
+            distribution=rate.distribution,
             zone=zone,
             zone_label=self.definition.zone_label(zone),
             season=season,

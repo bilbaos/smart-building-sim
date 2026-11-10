@@ -35,7 +35,7 @@ scenariusz + taryfa + ziarno losowe
 | Samochod i gniazdka | odbiorniki przerywalne z gwarancja dotrzymania terminu |
 | Generacja | instalacja PV (model sloneczny z azymutem i elewacja), magazyn energii |
 | Otoczenie | pogoda z Open-Meteo lub generator syntetyczny, model obecnosci i rozbioru cieplej wody |
-| Taryfa | 24 stawki godzinowe w czterech zestawach sezon x typ dnia, stawki dystrybucyjne, oplaty stale |
+| Taryfa | cenniki ze stawka energii i dystrybucji kazdej strefy, harmonogram stref w miesiacach i rodzajach dni, oplaty stale |
 
 ## Strategie sterowania
 
@@ -151,6 +151,11 @@ operatorow na 2026 r.; zestawienie i zrodla w [docs/modele.md](docs/modele.md#ta
 Stawka jakosciowa, oplata OZE, kogeneracyjna i mocowa sa pominiete - sa takie same w kazdej
 taryfie. Cena odsprzedazy energii z PV (0,35 zl/kWh) jest stalym przyblizeniem net-billingu.
 
+Wszystkie pliki taryf maja wspolny format: oplaty stale (`fixed_fees`), cenniki z cena
+energii i dystrybucji kazdej strefy (`price_sets`) oraz harmonogram godzin stref w
+miesiacach i rodzajach dni (`schedule`). Zmiana ceny to zmiana jednej liczby w pliku i
+ponowne uruchomienie backendu; opis pol w [docs/modele.md](docs/modele.md#format-definicji-taryfy).
+
 Te same dane wejsciowe w kazdej taryfie - zestawienie taryf z linii komend:
 
 ```bash
@@ -161,7 +166,7 @@ python scripts/run_comparison.py --tariff all --start 2026-01-12 --days 14 --off
 
 ```bash
 cd backend
-python -m pytest              # 323 testy
+python -m pytest              # 344 testy
 python -m ruff check .
 python -m mypy app scripts
 

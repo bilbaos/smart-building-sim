@@ -9,16 +9,16 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 
 | Zakres | Plik | Liczba testow |
 | --- | --- | --- |
-| Taryfy: stawki z cennikow TAURON, PGE, Enea i Energa, strefy zimowe, letnie, weekendowe i miesieczne, sezony, typy dni, oplaty, walidacja formatu | `backend/tests/test_tariff.py` | 76 |
+| Taryfy: stawki z cennikow TAURON, PGE, Enea i Energa, strefy zimowe, letnie, weekendowe i miesieczne, sezony, typy dni, oplaty, wspolny format plikow i jego walidacja | `backend/tests/test_tariff.py` | 96 |
 | Modele fizyczne: zasobnik CWU, pompa ciepla, model RC | `backend/tests/test_thermal_models.py` | 19 |
 | Maszyny stanow urzadzen (w tym ogrzewanie miejskie) | `backend/tests/test_devices.py` | 65 |
 | Pogoda: czas lokalny i DST, gorowanie Slonca, klient Open-Meteo, prognozy planera, klimat generatora | `backend/tests/test_weather.py` | 19 |
 | Silnik, powtarzalnosc, uczciwosc porownania, dom z PV zima i latem, mieszkanie zima, warstwa serwisu, pasmo komfortu wybrane przed przebiegiem, optymalizacja w kazdej taryfie | `backend/tests/test_simulation.py` | 43 |
-| Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 38 |
+| Endpointy REST i protokol WebSocket | `backend/tests/test_api.py` | 39 |
 | Planer regulowy: terminy urzadzen zaleznych, okna ladowania | `backend/tests/test_rule_based.py` | 2 |
 | Plan magazynu energii: PV latem, arbitraz zima, straty, moc przylacza | `backend/tests/test_battery_plan.py` | 14 |
 | Katalog i kreator: przeliczenia danych certyfikatow, opis kategorii, skladanie budynku, endpointy katalogu i budynkow | `backend/tests/test_catalog.py` | 47 |
-| **Backend razem** | | **323** |
+| **Backend razem** | | **344** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
 | Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania | `frontend/tests/catalogForm.test.ts` | 9 |
 | Kreator budynku: urzadzenia wymagane i niedozwolone, zmiana typu, walidacja krokow | `frontend/tests/buildingWizard.test.ts` | 16 |
@@ -58,6 +58,13 @@ sprawdzany godzina po godzinie w kazdym miesiacu wzgledem przedzialow z cennika,
 G12w - cala doba w strefie nocnej w soboty, niedziele i swieta. Test konwencji stref
 pilnuje, by w kazdej taryfie strefa `day_peak` byla w dzien roboczy drozsza od pozostalych,
 bo na tym opiera sie porownywalnosc udzialu tanich stref miedzy taryfami.
+
+Wspolny format plikow taryf jest sprawdzany pod katem bledow, ktore najlatwiej popelnic przy
+recznej zmianie cennika: luka albo nakladanie sie godzin stref, miesiac bez reguly albo z
+dwiema regulami, odwolanie do nieistniejacego cennika, brak stawki strefy, niezgodnosc nazw
+stref z harmonogramem i ujemna cena. Osobny test potwierdza, ze zmiana jednej stawki w
+cenniku zmienia cene wylacznie w godzinach danej strefy, a definicja zwracana przez API
+wczytuje sie z powrotem bez zmian - to podstawa przyszlej edycji cen z poziomu aplikacji.
 
 ## Poziom 1a: pogoda
 

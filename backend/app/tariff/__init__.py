@@ -2,35 +2,39 @@
 
 from app.tariff.calendar import PolishHolidayCalendar, easter_sunday
 from app.tariff.models import (
+    DaySelector,
     DayType,
-    DistributionModel,
     FixedFees,
     PriceCurve,
     PricePoint,
-    PriceSetKey,
+    PriceSet,
+    ScheduleRule,
     Season,
-    SeasonWindow,
     TariffDefinition,
     Zone,
+    ZoneRate,
+    parse_hour_range,
 )
 from app.tariff.provider import TariffProvider
 from app.tariff.registry import DEFAULT_TARIFF_ID, TariffRegistry, get_tariff_registry
 
 __all__ = [
     "DEFAULT_TARIFF_ID",
+    "DaySelector",
     "DayType",
-    "DistributionModel",
     "FixedFees",
     "PolishHolidayCalendar",
     "PriceCurve",
     "PricePoint",
-    "PriceSetKey",
+    "PriceSet",
+    "ScheduleRule",
     "Season",
-    "SeasonWindow",
     "TariffDefinition",
     "TariffProvider",
     "TariffRegistry",
     "Zone",
+    "ZoneRate",
     "easter_sunday",
     "get_tariff_registry",
+    "parse_hour_range",
 ]

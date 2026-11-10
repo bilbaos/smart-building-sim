@@ -107,6 +107,19 @@ class TestCatalog:
         assert labels[19] == "zalecane ograniczanie"
         assert labels[2] == "pozostale godziny"
 
+    def test_tariff_definition_has_the_file_format(self, client: TestClient) -> None:
+        response = client.get(f"{API}/tariffs/pge_g12w")
+
+        assert response.status_code == 200
+        definition = response.json()
+        assert definition["fixed_fees"]["network_fixed_monthly"] == pytest.approx(18.43)
+        assert definition["price_sets"]["standard"]["rates"]["night"] == {
+            "energy": 0.5271,
+            "distribution": 0.1039,
+        }
+        holiday = next(rule for rule in definition["schedule"] if rule["days"] == "holiday")
+        assert holiday["hours"] == {"night": ["0-24"]}
+
     def test_comparison_rejects_unknown_tariff(self, client: TestClient) -> None:
         response = client.post(
             f"{API}/comparisons", json={"tariff_id": "nieznana", "allow_network": False}
