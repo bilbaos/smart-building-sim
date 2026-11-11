@@ -304,9 +304,11 @@ jest jednym procesem serwera z umiarkowanym ruchem zapisow (przebieg zapisuje si
 po zakonczeniu), wiec SQLite nie wymaga osobnej uslugi, dziala w Codespaces i offline, a
 baza to jeden plik latwy do archiwizacji razem z wynikami pracy. Modele SQLAlchemy nie
 uzywaja niczego specyficznego dla SQLite (JSON, `LargeBinary`, `CHECK`, nazwane
-ograniczenia), wiec przejscie na PostgreSQL to zmiana `SBS_DATABASE_URL` na
-`postgresql+psycopg://...` i instalacja sterownika - potrzebne, gdy serwer ma dzialac w
-wielu procesach.
+ograniczenia), wiec przejscie na serwer PostgreSQL to zmiana `SBS_DATABASE_URL` na adres
+serwera (`postgresql://...` od dostawcy dostaje automatycznie sterownik psycopg 3). Dane z
+istniejacego pliku przenosi `scripts/copy_database.py`: tworzy schemat migracjami, kopiuje
+tabele w kolejnosci kluczy obcych w jednej transakcji, sprawdza liczbe wierszy i ustawia
+liczniki identyfikatorow. Sesje logowania nie sa przenoszone.
 
 | Tabela | Zawartosc | Klucze, indeksy, ograniczenia |
 | --- | --- | --- |

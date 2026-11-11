@@ -102,6 +102,17 @@ python scripts/migrate_legacy.py --owner admin # jednorazowo: import starej data
 
 W PowerShell zmienne ustawia sie przez `$env:SBS_ADMIN_LOGIN = "admin"`.
 
+### Baza na serwerze (PostgreSQL)
+
+Domyslna baza to plik SQLite. Zeby dane byly wspolne dla wielu instalacji, wystarczy
+serwer PostgreSQL (np. Neon, Supabase) i jego adres w `SBS_DATABASE_URL`. Istniejaca baze
+przenosi sie jednym poleceniem:
+
+```bash
+python scripts/copy_database.py --target "postgresql://uzytkownik:haslo@host/baza?sslmode=require"
+echo 'SBS_DATABASE_URL=postgresql://uzytkownik:haslo@host/baza?sslmode=require' >> .env
+```
+
 ### Role
 
 | Rola | Co moze |
@@ -191,7 +202,7 @@ python scripts/run_comparison.py --tariff all --start 2026-01-12 --days 14 --off
 
 ```bash
 cd backend
-python -m pytest              # 412 testow
+python -m pytest              # 415 testow
 python -m ruff check .
 python -m mypy app scripts
 

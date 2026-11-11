@@ -9,10 +9,23 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+
+_POSTGRES_SCHEMES = ("postgres://", "postgresql://")
+
+
+def normalize_database_url(url: str) -> str:
+    """Adres PostgreSQL od dostawcy (``postgresql://...``) ze sterownikiem psycopg 3.
+
+    Bez jawnego sterownika SQLAlchemy siega po psycopg2, ktorego projekt nie instaluje.
+    """
+    for scheme in _POSTGRES_SCHEMES:
+        if url.startswith(scheme):
+            return "postgresql+psycopg://" + url[len(scheme) :]
+    return url
 
 
 class Settings(BaseSettings):
@@ -28,7 +41,8 @@ class Settings(BaseSettings):
     exports_dir: Path = BASE_DIR / "exports"
 
     # SQLite wystarcza dla jednego procesu serwera; schemat i zapytania sa przenosne,
-    # wiec PostgreSQL to tylko inny adres, np. ``postgresql+psycopg://...``.
+    # wiec PostgreSQL to tylko inny adres, np. ``postgresql://uzytkownik:haslo@host/baza``.
+    # Dane z istniejacej bazy przenosi ``scripts/copy_database.py``.
     database_url: str = f"sqlite:///{(BASE_DIR / 'data' / 'smart_building.db').as_posix()}"
     # Baza sprzed wprowadzenia kont - zrodlo jednorazowego importu (scripts/migrate_legacy.py).
     legacy_database_path: Path = BASE_DIR / "data" / "simulations.db"
@@ -78,6 +92,11 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "http://localhost:4173",
     ]
+
+    @field_validator("database_url")
+    @classmethod
+    def _driver_for_postgres(cls, value: str) -> str:
+        return normalize_database_url(value)
 
     @property
     def tariffs_dir(self) -> Path:

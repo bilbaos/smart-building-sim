@@ -27,17 +27,22 @@ def _sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
     cursor.close()
 
 
-@lru_cache(maxsize=1)
-def get_engine() -> Engine:
-    settings = get_settings()
-    settings.ensure_directories()
-    url = make_url(settings.database_url)
+def create_database_engine(database_url: str) -> Engine:
+    url = make_url(database_url)
     if url.get_backend_name() != "sqlite":
-        return create_engine(url, pool_pre_ping=True)
+        # Serwery w chmurze zamykaja bezczynne polaczenia - pula sprawdza je przed uzyciem.
+        return create_engine(url, pool_pre_ping=True, pool_recycle=300)
     # ``check_same_thread`` jest wymagane, bo FastAPI obsluguje zapytania w puli watkow.
     engine = create_engine(url, connect_args={"check_same_thread": False})
     event.listen(engine, "connect", _sqlite_pragmas)
     return engine
+
+
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
+    settings = get_settings()
+    settings.ensure_directories()
+    return create_database_engine(settings.database_url)
 
 
 @lru_cache(maxsize=1)

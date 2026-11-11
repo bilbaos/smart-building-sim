@@ -15,18 +15,28 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from conftest import API, USER_PASSWORD, WINTER_START
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import create_engine, func, inspect, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from test_catalog import HOUSE_DEVICES, USER_FRIDGE
 
 from app.auth.passwords import verify_password
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, normalize_database_url
 from app.storage.codec import decode_samples, encode_samples
 from app.storage.database import get_session_factory, session_scope
 from app.storage.legacy import LegacyImportError, import_legacy_database
 from app.storage.migrations import alembic_config, upgrade_database
-from app.storage.models import Base, Device, DeviceStatus, Run, RunTimeseries, User
+from app.storage.models import (
+    Base,
+    Device,
+    DeviceStatus,
+    Run,
+    RunTimeseries,
+    User,
+    UserSession,
+)
 from app.storage.seed import SeedError, ensure_admin, seed_defaults
+from app.storage.transfer import DatabaseTransferError, copy_database
 
 
 # ----------------------------------------------------------------------
@@ -336,6 +346,60 @@ class TestTimeseriesCodec:
             assert run.owner_id is not None
             assert series.sample_count == len(samples)
             assert decode_samples(series.data, series.encoding) == samples
+
+
+# ----------------------------------------------------------------------
+# Przeniesienie na inny serwer
+# ----------------------------------------------------------------------
+class TestDatabaseTransfer:
+    def test_copy_moves_every_row_and_keeps_data_usable(
+        self, client: TestClient, tmp_path: Path
+    ) -> None:
+        response = client.post(
+            f"{API}/simulations",
+            json={"start": WINTER_START.isoformat(), "days": 0.25, "allow_network": False},
+        )
+        run_id = response.json()["run_id"]
+        target = f"sqlite:///{(tmp_path / 'kopia.db').as_posix()}"
+
+        report = copy_database(get_settings().database_url, target)
+
+        assert report.rows["users"] >= 1
+        assert report.rows["run_timeseries"] >= 1
+        assert "user_sessions" not in report.rows
+        engine = create_engine(target)
+        with Session(engine) as session:
+            run = session.get(Run, run_id)
+            series = session.get(RunTimeseries, run_id)
+            assert run is not None and series is not None
+            assert run.report["run_id"] == run_id
+            assert decode_samples(series.data, series.encoding)
+            assert session.scalar(select(func.count()).select_from(UserSession)) == 0
+        engine.dispose()
+
+    def test_occupied_target_requires_replace(self, client: TestClient, tmp_path: Path) -> None:
+        target = f"sqlite:///{(tmp_path / 'zajeta.db').as_posix()}"
+        source = get_settings().database_url
+        first = copy_database(source, target)
+
+        with pytest.raises(DatabaseTransferError, match="nie jest pusta"):
+            copy_database(source, target)
+        again = copy_database(source, target, replace=True)
+
+        assert again.rows["users"] == first.rows["users"]
+        with pytest.raises(DatabaseTransferError):
+            copy_database(source, source)
+
+    def test_provider_postgres_url_gets_the_installed_driver(self) -> None:
+        expected = "postgresql+psycopg://u:p@host/db?sslmode=require"
+
+        assert normalize_database_url("postgresql://u:p@host/db?sslmode=require") == expected
+        assert normalize_database_url("postgres://u:p@host/db?sslmode=require") == expected
+        assert normalize_database_url(expected) == expected
+        assert normalize_database_url("sqlite:///plik.db") == "sqlite:///plik.db"
+        assert Settings(database_url="postgres://u:p@host/db").database_url.startswith(
+            "postgresql+psycopg://"
+        )
 
 
 def test_user_password_is_never_stored_in_plain_text(client: TestClient) -> None:

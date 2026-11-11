@@ -205,7 +205,7 @@ Zmienne z prefiksem `SBS_` (plik `.env` w katalogu `backend/` jest wczytywany au
 
 | Zmienna | Domyslnie | Znaczenie |
 | --- | --- | --- |
-| `SBS_DATABASE_URL` | `sqlite:///backend/data/smart_building.db` | polaczenie z baza danych (PostgreSQL: `postgresql+psycopg://...`) |
+| `SBS_DATABASE_URL` | `sqlite:///backend/data/smart_building.db` | polaczenie z baza danych; serwer PostgreSQL: `postgresql://uzytkownik:haslo@host/baza?sslmode=require` |
 | `SBS_AUTO_MIGRATE` | `true` | przy starcie migracje Alembic do najnowszej rewizji i zasianie danych domyslnych |
 | `SBS_ADMIN_LOGIN`, `SBS_ADMIN_PASSWORD` | brak | pierwsze konto administratora tworzone przez seed (haslo musi spelniac zasady sily) |
 | `SBS_COOKIE_SECURE` | `false` | flaga `Secure` ciasteczka sesji - wlaczyc za HTTPS |

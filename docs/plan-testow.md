@@ -20,8 +20,8 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 | Katalog i kreator: przeliczenia danych certyfikatow, opis kategorii, skladanie budynku, endpointy katalogu i budynkow | `backend/tests/test_catalog.py` | 47 |
 | Konta i sesja: sila hasla, Argon2id, limit prob logowania, ciasteczko sesji, CSRF, sesja goscia bez zapisu do bazy | `backend/tests/test_auth.py` | 29 |
 | Kontrola dostepu: izolacja danych uzytkownikow, zatwierdzanie urzadzen, wersje cennikow, usuwanie kont | `backend/tests/test_access.py` | 25 |
-| Baza danych: migracje, klucze obce i ograniczenia, seed, import starej bazy, kodek szeregu czasowego | `backend/tests/test_storage.py` | 14 |
-| **Backend razem** | | **412** |
+| Baza danych: migracje, klucze obce i ograniczenia, seed, import starej bazy, kodek szeregu czasowego, kopiowanie na inny serwer | `backend/tests/test_storage.py` | 17 |
+| **Backend razem** | | **415** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
 | Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania, edycja zapisanego | `frontend/tests/catalogForm.test.ts` | 10 |
 | Menu i akcje wedlug roli, statusy urzadzen | `frontend/tests/access.test.ts` | 8 |
@@ -220,7 +220,10 @@ regula dostepu ma test na prawdziwym API, a nie tylko na funkcji polityki.
   i ograniczenie "zatwierdzone urzadzenie nie ma wlasciciela" dzialaja w bazie, seed jest
   idempotentny, administrator powstaje tylko ze zmiennych srodowiskowych i nie dostaje
   resetu hasla, import starej bazy przypisuje dane wskazanemu kontu, a szereg czasowy
-  zapisany gzip-JSON odtwarza sie bez strat.
+  zapisany gzip-JSON odtwarza sie bez strat,
+- **przeniesienie bazy** - kopia zawiera kazdy wiersz (bez sesji logowania), przebieg z
+  raportem i szeregiem czasowym daje sie odczytac w bazie docelowej, zajeta baza docelowa
+  wymaga `--replace`, a adres PostgreSQL od dostawcy dostaje zainstalowany sterownik.
 
 ## Poziom 6: interfejs
 
