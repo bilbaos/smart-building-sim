@@ -8,6 +8,118 @@
 
 export type Zone = 'night' | 'day_offpeak' | 'day_peak';
 
+// ---------------------------------------------------------------------------
+// Konta i sesje
+// ---------------------------------------------------------------------------
+
+export type Role = 'guest' | 'user' | 'admin';
+
+/** Biezaca sesja; ``csrf_token`` trzeba odsylac w naglowku ``X-CSRF-Token``. */
+export interface Me {
+  role: Role;
+  login: string | null;
+  user_id: number | null;
+  csrf_token: string;
+}
+
+export interface Credentials {
+  login: string;
+  password: string;
+}
+
+export interface UserSummary {
+  id: number;
+  login: string;
+  role: string;
+  created_at: string;
+  devices: number;
+  configurations: number;
+  runs: number;
+  comparisons: number;
+}
+
+export interface UserDeletionSummary {
+  login: string;
+  private_devices: number;
+  kept_global_devices: number;
+  configurations: number;
+  runs: number;
+  comparisons: number;
+}
+
+export type ExportFormat = 'csv' | 'json';
+
+/**
+ * Cykl zycia urzadzenia: prywatne (widzi je autor) -> zgloszone do zatwierdzenia ->
+ * globalne (widza wszyscy) albo odrzucone z uzasadnieniem; administrator moze
+ * cofnac zatwierdzenie (globalne -> prywatne autora).
+ */
+export type DeviceStatus = 'private' | 'pending' | 'approved' | 'rejected';
+
+export type AdminDeviceAction = 'approve' | 'reject' | 'revoke';
+
+export interface TariffVersionSummary {
+  tariff_id: string;
+  version: number;
+  valid_from: string;
+  note: string;
+  created_at: string;
+  created_by: string | null;
+}
+
+/** Dane wejsciowe zapisanego przebiegu - takze wersja cennika, z ktora go policzono. */
+export interface RunInputs {
+  run_id: string;
+  configuration_snapshot: Record<string, unknown> | null;
+  parameters: Record<string, unknown>;
+  tariff_id: string;
+  tariff_version: number;
+  tariff_definition: TariffDefinition;
+}
+
+// ---------------------------------------------------------------------------
+// Definicja taryfy (format plikow data/tariffs/*.json)
+// ---------------------------------------------------------------------------
+
+export interface FixedFees {
+  network_fixed_monthly: number;
+  subscription_monthly: number;
+  trade_monthly: number;
+}
+
+export interface ZoneRate {
+  energy: number;
+  distribution: number;
+}
+
+export interface PriceSet {
+  label: string;
+  rates: Partial<Record<Zone, ZoneRate>>;
+}
+
+export interface ScheduleRule {
+  months: number[];
+  days: 'workday' | 'holiday' | 'all';
+  price_set: string;
+  hours: Partial<Record<Zone, string[]>>;
+}
+
+export interface TariffDefinition {
+  id: string;
+  name: string;
+  description: string;
+  valid_from: string | null;
+  sources: string[];
+  currency: string;
+  prices_include_vat: boolean;
+  co2_intensity_kg_per_kwh: number;
+  feed_in_price_pln_per_kwh: number;
+  fixed_fees: FixedFees;
+  zones: Partial<Record<Zone, string>>;
+  price_sets: Record<string, PriceSet>;
+  schedule: ScheduleRule[];
+}
+
 export type DeviceCategory =
   | 'shiftable'
   | 'charger'
@@ -105,6 +217,9 @@ export interface TariffSummary {
   fixed_fees_monthly_pln: number;
   /** Strefy wystepujace w taryfie z nazwami nadanymi przez sprzedawce. */
   zone_labels: Partial<Record<Zone, string>>;
+  /** Obowiazujaca (najnowsza) wersja cennika. */
+  version?: number | null;
+  valid_from?: string | null;
 }
 
 export interface ScenarioSummary {
@@ -183,8 +298,17 @@ export interface CatalogDevice {
   name: string;
   eprel: string | null;
   source: string;
+  /** Urzadzenie globalne (zatwierdzone) - tylko do odczytu dla uzytkownikow. */
   built_in: boolean;
   values: Record<string, CatalogValue>;
+  status?: DeviceStatus;
+  /** Czy wywolujacy moze zmienic lub usunac urzadzenie. */
+  editable?: boolean;
+  review_note?: string;
+  /** Wlasciciel i autor - tylko w widoku administratora. */
+  owner_login?: string | null;
+  author_login?: string | null;
+  updated_at?: string | null;
 }
 
 export interface CatalogDeviceCreate {
@@ -195,6 +319,8 @@ export interface CatalogDeviceCreate {
   source: string;
   values: Record<string, CatalogValue>;
 }
+
+export type CatalogDeviceUpdate = Omit<CatalogDeviceCreate, 'category' | 'id'>;
 
 export type BuildingKind = 'house' | 'apartment';
 export type InsulationStandard = 'old' | 'medium' | 'new';
@@ -393,6 +519,9 @@ export interface ComparisonSummary {
   price_reduction_pln_per_kwh: number;
   annual_saving_pln: number;
   comparable: boolean;
+  tariff_version?: number | null;
+  /** Wlasciciel - tylko w widoku administratora. */
+  owner_login?: string | null;
 }
 
 export interface RunSummary {
@@ -413,6 +542,10 @@ export interface RunSummary {
   peak_grid_import_kw: number;
   co2_kg: number;
   comfort_acceptable: boolean;
+  /** Numer wersji cennika uzytej w przebiegu. */
+  tariff_version?: number | null;
+  duration_ms?: number | null;
+  owner_login?: string | null;
 }
 
 export interface SimulationResponse {

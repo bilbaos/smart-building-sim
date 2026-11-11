@@ -9,6 +9,7 @@ import type { CategoryDescription, CategoryField } from '@/api/types';
 import {
   buildDevicePayload,
   describeRange,
+  deviceFormInput,
   initialValues,
   parseFieldValue,
 } from '@/lib/catalogForm';
@@ -136,6 +137,32 @@ describe('buildDevicePayload', () => {
     const { payload } = buildDevicePayload(TANK, { ...VALID_INPUT, eprel: '' });
 
     expect(payload?.eprel).toBeNull();
+  });
+});
+
+describe('deviceFormInput', () => {
+  it('fills the edit form with stored values and round-trips to the same payload', () => {
+    const { payload } = buildDevicePayload(TANK, VALID_INPUT);
+    const stored = {
+      id: 'zasobnik-testowy-200-l',
+      category: 'dhw_tank' as const,
+      name: payload!.name,
+      eprel: payload!.eprel ?? null,
+      source: payload!.source,
+      built_in: false,
+      values: { ...payload!.values, cycles: null },
+    };
+
+    const input = deviceFormInput(TANK, stored);
+
+    expect(input.values).toEqual({
+      volume_l: '200',
+      standing_loss_w: '52.5',
+      heater_kw: '3',
+      heating: 'electric',
+      cycles: '',
+    });
+    expect(buildDevicePayload(TANK, input).payload).toEqual(payload);
   });
 });
 

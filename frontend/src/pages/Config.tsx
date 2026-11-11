@@ -28,6 +28,7 @@ import {
 } from '@/lib/comfortBand';
 import { formatKw, formatNumber, formatPln, formatPrice, formatTemp } from '@/lib/format';
 import { tariffZoneNames } from '@/lib/zones';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useSimulationStore } from '@/store/useSimulationStore';
 
 const DAY_OPTIONS = [1, 3, 7, 14, 30];
@@ -38,6 +39,7 @@ export function Config() {
   const [searchParams] = useSearchParams();
   const requestedScenario = searchParams.get('scenario');
   const startRun = useSimulationStore((state) => state.startRun);
+  const rememberComparison = useAuthStore((state) => state.rememberComparison);
 
   const catalog = useResource(
     () => Promise.all([api.scenarios(), api.tariffs(), api.strategies()]),
@@ -144,6 +146,7 @@ export function Config() {
   const runComparison = async () => {
     const report = await comparison.run();
     if (report) {
+      rememberComparison(report);
       navigate(`/comparison/${report.comparison_id}`);
     }
   };
@@ -204,7 +207,9 @@ export function Config() {
             )}
             {tariff && (
               <p className="mt-1 text-xs text-slate-500">
-                {tariff.description} Oplaty stale {formatPln(tariff.fixed_fees_monthly_pln)}/mies.,
+                {tariff.description}
+                {tariff.version ? ` Cennik w wersji ${tariff.version}.` : ''} Oplaty stale{' '}
+                {formatPln(tariff.fixed_fees_monthly_pln)}/mies.,
                 emisyjnosc {formatNumber(tariff.co2_intensity_kg_per_kwh, 3)} kg CO2/kWh.
                 {' '}Strefy: {tariffZoneNames(tariff.zone_labels)}.
               </p>

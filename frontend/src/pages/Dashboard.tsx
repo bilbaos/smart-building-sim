@@ -201,6 +201,9 @@ function RunView({ runId }: { runId: string }) {
             <a className="btn-ghost text-xs" href={api.runExportUrl(runId)} download>
               Eksport CSV
             </a>
+            <a className="btn-ghost text-xs" href={api.runExportUrl(runId, 'json')} download>
+              Eksport JSON
+            </a>
           </div>
         </div>
 

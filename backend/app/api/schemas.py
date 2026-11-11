@@ -11,11 +11,13 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.auth.principal import Role
 from app.catalog.composer import BuildingFields, BuildingSpec, PreviewParameter
 from app.catalog.models import ID_PATTERN, DeviceCategory
 from app.metrics.report import RunReport
 from app.simulation.runner import SimulationMode, TickSample
-from app.tariff.models import DayType, PricePoint, Season, Zone
+from app.storage.models import DeviceStatus
+from app.tariff.models import DayType, PricePoint, Season, TariffDefinition, Zone
 
 
 class RunSummary(BaseModel):
@@ -38,6 +40,23 @@ class RunSummary(BaseModel):
     peak_grid_import_kw: float
     co2_kg: float
     comfort_acceptable: bool
+    #: Numer wersji cennika uzytej w przebiegu.
+    tariff_version: int | None = None
+    #: Czas obliczen (zegar sciany) w milisekundach.
+    duration_ms: float | None = None
+    #: Wlasciciel - wypelniany tylko w widoku administratora.
+    owner_login: str | None = None
+
+
+class RunInputs(BaseModel):
+    """Dane wejsciowe przebiegu - pozwalaja go odtworzyc z tymi samymi cenami."""
+
+    run_id: str
+    configuration_snapshot: dict[str, Any] | None
+    parameters: dict[str, Any]
+    tariff_id: str
+    tariff_version: int
+    tariff_definition: dict[str, Any]
 
 
 class SimulationResponse(BaseModel):
@@ -101,6 +120,8 @@ class ComparisonSummary(BaseModel):
     price_reduction_pln_per_kwh: float
     annual_saving_pln: float
     comparable: bool
+    tariff_version: int | None = None
+    owner_login: str | None = None
 
 
 class TariffSummary(BaseModel):
@@ -109,6 +130,9 @@ class TariffSummary(BaseModel):
     id: str
     name: str
     description: str
+    #: Obowiazujaca (najnowsza) wersja cennika.
+    version: int | None = None
+    valid_from: date | None = None
     currency: str
     prices_include_vat: bool
     co2_intensity_kg_per_kwh: float
@@ -162,12 +186,20 @@ class CatalogDeviceView(BaseModel):
     name: str
     eprel: str | None
     source: str
+    #: Urzadzenie globalne (zatwierdzone) - tylko do odczytu dla uzytkownikow.
     built_in: bool
     values: dict[str, float | int | str | None]
+    status: DeviceStatus = DeviceStatus.APPROVED
+    #: Czy wywolujacy moze zmienic lub usunac urzadzenie.
+    editable: bool = False
+    review_note: str = ""
+    owner_login: str | None = None
+    author_login: str | None = None
+    updated_at: datetime | None = None
 
 
 class CatalogDeviceCreate(BaseModel):
-    """Nowe urzadzenie; bez ``id`` identyfikator powstaje z nazwy."""
+    """Nowe urzadzenie; ``id`` moze nadac tylko administrator, inaczej powstaje z nazwy."""
 
     category: DeviceCategory
     name: str
@@ -177,15 +209,84 @@ class CatalogDeviceCreate(BaseModel):
     values: dict[str, float | int | str | None] = Field(default_factory=dict)
 
 
+class CatalogDeviceUpdate(BaseModel):
+    """Nowe parametry urzadzenia; kategoria i identyfikator sie nie zmieniaja."""
+
+    name: str
+    eprel: str | None = None
+    source: str = ""
+    values: dict[str, float | int | str | None] = Field(default_factory=dict)
+
+
 class BuildingDraft(BuildingFields):
-    """Budynek z kreatora; bez ``id`` identyfikator powstaje z nazwy."""
+    """Budynek z kreatora; ``id`` moze nadac tylko administrator, inaczej powstaje z nazwy."""
 
     id: str | None = Field(default=None, pattern=ID_PATTERN)
 
 
 class BuildingView(BaseModel):
     spec: BuildingSpec
+    #: Budynek wlasny (edytowalny); False - jedna z konfiguracji domyslnych.
     custom: bool
+
+
+# ----------------------------------------------------------------------
+# Konta i administracja
+# ----------------------------------------------------------------------
+class Credentials(BaseModel):
+    login: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class MeResponse(BaseModel):
+    """Biezaca sesja; ``csrf_token`` trzeba odsylac w naglowku ``X-CSRF-Token``."""
+
+    role: Role
+    login: str | None = None
+    user_id: int | None = None
+    csrf_token: str
+
+
+class UserSummary(BaseModel):
+    id: int
+    login: str
+    role: str
+    created_at: datetime
+    devices: int
+    configurations: int
+    runs: int
+    comparisons: int
+
+
+class UserDeletionSummary(BaseModel):
+    """Co usunieto razem z kontem, a co zostalo (urzadzenia globalne)."""
+
+    login: str
+    private_devices: int
+    kept_global_devices: int
+    configurations: int
+    runs: int
+    comparisons: int
+
+
+class ReviewRequest(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class TariffVersionSummary(BaseModel):
+    tariff_id: str
+    version: int
+    valid_from: date
+    note: str
+    created_at: datetime
+    created_by: str | None
+
+
+class TariffVersionCreate(BaseModel):
+    """Nowa wersja cennika - pelna definicja w formacie pliku taryfy."""
+
+    definition: TariffDefinition
+    note: str = Field(default="", max_length=500)
 
 
 class BuildingPreview(BaseModel):

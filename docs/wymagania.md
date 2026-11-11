@@ -42,6 +42,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WF-3.3 | System raportuje cene srednia wazona poborem jako metryke rozliczeniowa. |
 | WF-3.4 | Rozliczenie odbywa sie w taryfie wybranej dla przebiegu: TAURON G13s "Tanie Godziny" (domyslna, punkt odniesienia), PGE G12w, Enea EneoPewnosc G13active albo Energa G12r. Wszystkie taryfy obejmuja te same skladniki rachunku (energia, zmienna i stala oplata sieciowa, abonament, oplata handlowa), a oba przebiegi porownania sa rozliczane ta sama taryfa. |
 | WF-3.5 | Definicje taryf sa danymi i mozna je podmienic bez zmiany kodu. |
+| WF-3.6 | Administrator zmienia ceny taryfy w aplikacji; kazda zmiana tworzy nowa, niezmienna wersje cennika z data obowiazywania i uwaga. Przebiegi i porownania zapisuja wersje, z ktora je policzono, a jej stawki mozna odczytac takze po kolejnych zmianach. |
 
 ### WF-4. Sterowanie
 
@@ -62,7 +63,7 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WF-5.4 | Porownanie liczy oszczednosc bezwzgledna i procentowa (wzgledem kosztow zakupu energii i oplat stalych scenariusza bazowego, przed odjeciem przychodu z oddania) oraz ekstrapolacje miesieczna i roczna. |
 | WF-5.5 | Porownanie jest oznaczane jako nieporownywalne, gdy ktorykolwiek przebieg naruszyl ograniczenie twarde. |
 | WF-5.6 | Porownanie generuje uwagi tekstowe wyjasniajace zjawiska, ktore moglyby prowadzic do bledniej interpretacji liczby oszczednosci. |
-| WF-5.7 | Wyniki i szeregi czasowe mozna wyeksportowac do CSV. |
+| WF-5.7 | Wyniki i szeregi czasowe mozna wyeksportowac do CSV i JSON - takze w sesji goscia. |
 
 ### WF-6. Interfejs i praca na zywo
 
@@ -77,6 +78,18 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WF-6.7 | Kreator budynku prowadzi w trzech krokach (dane budynku, urzadzenia z katalogu, podglad parametrow modelu) i blokuje zapis budynku, ktorego nie da sie zlozyc; zapisany budynek jest od razu dostepny w konfiguratorze przebiegu i oznaczony jako wlasny. |
 | WF-6.8 | Przed uruchomieniem uzytkownik moze zmienic pasmo komfortu (dolna i gorna granice temperatury wewnetrznej) zamiast pasma budynku; nastawy budynku sa przenoszone do tego pasma, a raport podaje pasmo, w ktorym liczono przebieg. |
 
+### WF-7. Konta i role
+
+| Nr | Wymaganie |
+| --- | --- |
+| WF-7.1 | Uzytkownik zaklada konto (login i haslo spelniajace zasady sily), loguje sie i wylogowuje. Haslo jest przechowywane wylacznie jako skrot Argon2id. |
+| WF-7.2 | "Kontynuuj jako gosc" daje pelna funkcjonalnosc symulacji bez konta. Dane goscia (urzadzenia, budynki, przebiegi, porownania) zyja tylko w pamieci sesji i nie trafiaja do bazy; gosc nie ma historii ani panelu administratora. |
+| WF-7.3 | Uzytkownik widzi urzadzenia globalne i wlasne oraz 3 konfiguracje domyslne i wlasne; historia zawiera tylko jego przebiegi i porownania. Edytuje i usuwa wylacznie wlasne zasoby. |
+| WF-7.4 | Cudze zasoby sa niedostepne takze przez API i przy zgadywaniu identyfikatorow: odpowiedz jest taka sama jak dla nieistniejacego zasobu (`404`). |
+| WF-7.5 | Urzadzenie uzytkownika jest prywatne; uzytkownik moze zglosic je do katalogu globalnego (`private` -> `pending`), a administrator zatwierdza je (`approved`, globalne), odrzuca z uzasadnieniem (`rejected`) albo cofa zatwierdzenie. Urzadzenie dodane przez administratora jest globalne od razu. |
+| WF-7.6 | Administrator widzi wszystkie urzadzenia z wlascicielami, wszystkie przebiegi i porownania oraz liste kont. Usuniecie konta usuwa prywatne dane i przebiegi uzytkownika, a zatwierdzone urzadzenia globalne zostaja. Administrator nie moze usunac wlasnego konta. |
+| WF-7.7 | Interfejs pokazuje ekran logowania, rejestracji i wejscia jako gosc, a menu i akcje dopasowuje do roli (historia - konta, panel administratora - administrator). |
+
 ## Wymagania niefunkcjonalne
 
 | Nr | Wymaganie | Sposob spelnienia |
@@ -88,9 +101,11 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 | WN-5 | **Wydajnosc.** Tygodniowe porownanie przelicza sie w kilkanascie sekund. | Planowanie w schemacie rolling horizon z przeliczeniem co godzine. |
 | WN-6 | **Rozdzielenie odpowiedzialnosci.** Silnik nie wie o optymalizacji, strategia nie wie o rozliczeniu. | Kontrakt `ControlStrategy` jako jedyny punkt styku. |
 | WN-7 | **Jakosc kodu.** Kod przechodzi analize statyczna i kontrole typow. | `ruff check`, `ruff format`, `mypy` na kodzie backendu; ESLint i `tsc --noEmit` na frontendzie. |
-| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 279 testow backendu (jednostkowe, integracyjne, API i WebSocket), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
+| WN-8 | **Testowalnosc.** Kazda warstwa ma testy automatyczne. | 412 testow backendu (jednostkowe, integracyjne, API, WebSocket, kontrola dostepu i baza danych), testy jednostkowe i end-to-end frontendu. Szczegoly: [plan-testow.md](plan-testow.md). |
 | WN-9 | **Praca offline.** System dziala bez dostepu do sieci. | Generator pogody syntetycznej, baza SQLite. |
-| WN-10 | **Rozwoj bez migracji bazy.** Zmiana struktury raportu nie wymaga migracji. | Raporty i szeregi czasowe przechowywane jako dokumenty JSON obok kolumn skalarnych do listowania. |
+| WN-10 | **Kontrolowany schemat bazy.** Schemat powstaje wylacznie z migracji, a zmiana struktury raportu nie wymaga migracji. | Alembic jako jedyne zrodlo schematu, test zgodnosci migracji z modelami ORM; raporty i szeregi czasowe jako dokumenty JSON obok kolumn skalarnych do listowania. |
+| WN-11 | **Bezpieczenstwo kont.** Dostep jest kontrolowany po stronie serwera, a nie w interfejsie. | Jedna polityka dostepu (`auth/policy.py`) i filtr wlasciciela w kazdym zapytaniu; sesja w ciasteczku `HttpOnly` + `SameSite=Lax`, token CSRF zwiazany z sesja, limit prob logowania (`429`), Argon2id. |
+| WN-12 | **Integralnosc danych.** Baza nie dopuszcza osieroconych ani sprzecznych rekordow. | Klucze obce z jawnymi regulami `ON DELETE`, ograniczenia unikalnosci i `CHECK` (zatwierdzone urzadzenie nie ma wlasciciela), indeksy pod filtrowanie po wlascicielu. |
 
 ## Kryteria akceptacji
 
@@ -109,4 +124,4 @@ Adresat: praca dyplomowa oraz demonstracja dzialania sterowania w czasie przyspi
 - Sterowanie rzeczywista instalacja (system jest symulatorem, nie sterownikiem).
 - Optymalizacja stochastyczna uwzgledniajaca niepewnosc prognozy pogody i zachowan.
 - Rozliczenia prosumenckie w pelnym modelu net-billing z indeksami rynkowymi (przyjeto stala cene odsprzedazy).
-- Uwierzytelnianie i wielu uzytkownikow - aplikacja jest narzedziem badawczym uruchamianym lokalnie.
+- Odzyskiwanie hasla przez e-mail, logowanie zewnetrznymi dostawcami (OAuth) i uwierzytelnianie dwuskladnikowe.

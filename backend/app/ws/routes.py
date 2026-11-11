@@ -12,20 +12,41 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.api.deps import get_simulation_service
-from app.services.simulation_service import LiveRunNotFoundError
+from app.api.deps import get_auth_service, get_simulation_service
+from app.auth.principal import Principal
+from app.core.config import get_settings
+from app.services.simulation_service import LiveRunNotFoundError, SimulationService
 from app.ws.manager import connection_manager
 
 router = APIRouter(tags=["telemetria"])
 
+WS_UNAUTHENTICATED = 4401
+WS_FORBIDDEN_ORIGIN = 4403
 WS_RUN_NOT_FOUND = 4404
+
+
+def _origin_allowed(websocket: WebSocket) -> bool:
+    """Lista dozwolonych stron (opcjonalna); bez niej chroni ciasteczko SameSite=Lax."""
+    allowed = get_settings().ws_allowed_origins
+    origin = websocket.headers.get("origin")
+    return not allowed or origin is None or origin in allowed
 
 
 @router.websocket("/ws/simulations/{run_id}")
 async def simulation_telemetry(websocket: WebSocket, run_id: str) -> None:
+    if not _origin_allowed(websocket):
+        await websocket.close(code=WS_FORBIDDEN_ORIGIN, reason="Niedozwolone zrodlo polaczenia")
+        return
+    token = websocket.cookies.get(get_settings().session_cookie_name)
+    principal = get_auth_service().resolve(token)
+    if principal is None:
+        await websocket.close(code=WS_UNAUTHENTICATED, reason="Wymagana sesja")
+        return
+
     service = get_simulation_service()
     try:
-        live = service.live_run(run_id)
+        # Cudzy przebieg zamyka polaczenie tak samo jak nieistniejacy.
+        live = service.live_run(run_id, principal)
     except LiveRunNotFoundError:
         await websocket.close(code=WS_RUN_NOT_FOUND, reason="Nie znaleziono przebiegu")
         return
@@ -49,7 +70,7 @@ async def simulation_telemetry(websocket: WebSocket, run_id: str) -> None:
     try:
         while True:
             message = await websocket.receive_json()
-            response = _handle_message(service, run_id, message)
+            response = _handle_message(service, run_id, message, principal)
             if response is not None:
                 await websocket.send_json(response)
     except WebSocketDisconnect:
@@ -60,7 +81,9 @@ async def simulation_telemetry(websocket: WebSocket, run_id: str) -> None:
         await connection_manager.disconnect(run_id, websocket)
 
 
-def _handle_message(service: Any, run_id: str, message: dict[str, Any]) -> dict[str, Any] | None:
+def _handle_message(
+    service: SimulationService, run_id: str, message: dict[str, Any], principal: Principal
+) -> dict[str, Any] | None:
     """Obsluguje polecenie przyslane przez klienta; zwraca ewentualna odpowiedz."""
     kind = message.get("type")
 
@@ -73,11 +96,12 @@ def _handle_message(service: Any, run_id: str, message: dict[str, Any]) -> dict[
             message.get("device_id", ""),
             message.get("action", ""),
             message.get("payload") or {},
+            principal,
         )
         return {"type": "ack", "action": message.get("action")}
 
     if kind == "speed":
-        live = service.set_speed(run_id, float(message.get("minutes_per_second", 60.0)))
+        live = service.set_speed(run_id, float(message.get("minutes_per_second", 60.0)), principal)
         return {
             "type": "ack",
             "action": "speed",
@@ -85,7 +109,7 @@ def _handle_message(service: Any, run_id: str, message: dict[str, Any]) -> dict[
         }
 
     if kind == "stop":
-        live = service.stop_live(run_id)
+        live = service.stop_live(run_id, principal)
         return {"type": "ack", "action": "stop", "status": live.status.value}
 
     return {"type": "error", "message": f"Nieznany typ wiadomosci: {kind!r}"}

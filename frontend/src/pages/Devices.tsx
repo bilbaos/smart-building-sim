@@ -4,6 +4,11 @@
  * Kazde urzadzenie jest opisane wylacznie danymi z etykiety UE, karty produktu albo
  * karty katalogowej. Formularz dodawania powstaje z opisu kategorii z backendu, wiec
  * nowe pole w modelu kategorii pojawia sie tu bez zmian w kodzie interfejsu.
+ *
+ * Widoczne sa urzadzenia globalne i wlasne. Nowe urzadzenie uzytkownika jest
+ * prywatne; mozna je zglosic do zatwierdzenia, a po akceptacji administratora staje
+ * sie globalne. Urzadzenie administratora jest globalne od razu. Urzadzenia goscia
+ * zyja tylko w jego sesji.
  */
 
 import { useMemo, useState } from 'react';
@@ -12,18 +17,28 @@ import { api } from '@/api/client';
 import type {
   CatalogCategory,
   CatalogDevice,
+  CatalogDeviceCreate,
   CatalogValue,
   CategoryDescription,
   CategoryField,
+  Role,
 } from '@/api/types';
 import { Badge, Card, EmptyState, ErrorBanner, Loader } from '@/components/ui';
 import { useAction, useResource } from '@/hooks/useAsync';
 import {
+  DEVICE_STATUS_CLASSES,
+  DEVICE_STATUS_LABELS,
+  deviceActions,
+  deviceStatus,
+} from '@/lib/access';
+import {
   buildDevicePayload,
   describeRange,
+  deviceFormInput,
   initialValues,
   type FormValues,
 } from '@/lib/catalogForm';
+import { useAuthStore } from '@/store/useAuthStore';
 
 function formatValue(field: CategoryField, value: CatalogValue | undefined): string {
   if (value === null || value === undefined) {
@@ -37,17 +52,23 @@ function formatValue(field: CategoryField, value: CatalogValue | undefined): str
   return field.unit ? `${text} ${field.unit}` : text;
 }
 
+type RowAction = 'edit' | 'delete' | 'submit' | 'withdraw';
+
 function DeviceRow({
   device,
   category,
-  onDelete,
-  deleting,
+  role,
+  busy,
+  onAction,
 }: {
   device: CatalogDevice;
   category: CategoryDescription;
-  onDelete: (device: CatalogDevice) => void;
-  deleting: boolean;
+  role: Role;
+  busy: boolean;
+  onAction: (device: CatalogDevice, action: RowAction) => void;
 }) {
+  const status = deviceStatus(device);
+  const actions = deviceActions(device, role);
   return (
     <li className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -55,12 +76,10 @@ function DeviceRow({
           <p className="text-sm font-medium text-slate-100">{device.name}</p>
           <p className="mt-0.5 font-mono text-xs text-slate-500">{device.id}</p>
         </div>
-        <div className="flex items-center gap-2">
-          {device.built_in ? (
-            <Badge>wbudowane</Badge>
-          ) : (
-            <Badge className="bg-sky-500/15 text-sky-300">wlasne</Badge>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge className={DEVICE_STATUS_CLASSES[status]}>
+            {device.built_in ? 'globalne' : DEVICE_STATUS_LABELS[status]}
+          </Badge>
           {device.eprel && (
             <a
               className="badge bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
@@ -71,18 +90,51 @@ function DeviceRow({
               EPREL {device.eprel}
             </a>
           )}
-          {!device.built_in && (
+          {actions.submit && (
+            <button
+              type="button"
+              className="btn-ghost px-2 py-1 text-xs text-sky-300"
+              disabled={busy}
+              onClick={() => onAction(device, 'submit')}
+            >
+              Zglos jako globalne
+            </button>
+          )}
+          {actions.withdraw && (
+            <button
+              type="button"
+              className="btn-ghost px-2 py-1 text-xs"
+              disabled={busy}
+              onClick={() => onAction(device, 'withdraw')}
+            >
+              Wycofaj zgloszenie
+            </button>
+          )}
+          {actions.edit && (
+            <button
+              type="button"
+              className="btn-ghost px-2 py-1 text-xs"
+              disabled={busy}
+              onClick={() => onAction(device, 'edit')}
+            >
+              Edytuj
+            </button>
+          )}
+          {actions.remove && (
             <button
               type="button"
               className="btn-ghost px-2 py-1 text-xs text-rose-300"
-              disabled={deleting}
-              onClick={() => onDelete(device)}
+              disabled={busy}
+              onClick={() => onAction(device, 'delete')}
             >
               Usun
             </button>
           )}
         </div>
       </div>
+      {status === 'rejected' && device.review_note && (
+        <p className="mt-2 text-xs text-rose-300">Powod odrzucenia: {device.review_note}</p>
+      )}
       <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
         {category.fields.map((field) => (
           <div key={field.key} className="flex justify-between gap-3">
@@ -98,29 +150,51 @@ function DeviceRow({
   );
 }
 
-function AddDeviceForm({
+function DeviceForm({
   categories,
-  onCreated,
+  editing,
+  role,
+  onSaved,
+  onCancel,
 }: {
   categories: CategoryDescription[];
-  onCreated: () => void;
+  /** Edytowane urzadzenie; brak - formularz dodawania. */
+  editing: CatalogDevice | null;
+  role: Role;
+  onSaved: () => void;
+  onCancel: () => void;
 }) {
-  const [categoryKey, setCategoryKey] = useState<CatalogCategory>(categories[0].category);
+  const startCategory =
+    categories.find((item) => item.category === editing?.category) ?? categories[0];
+  const start = editing ? deviceFormInput(startCategory, editing) : null;
+
+  const [categoryKey, setCategoryKey] = useState<CatalogCategory>(startCategory.category);
   const category = categories.find((item) => item.category === categoryKey) ?? categories[0];
-  const [name, setName] = useState('');
-  const [eprel, setEprel] = useState('');
-  const [source, setSource] = useState('');
-  const [values, setValues] = useState<FormValues>(() => initialValues(category));
+  const [name, setName] = useState(start?.name ?? '');
+  const [eprel, setEprel] = useState(start?.eprel ?? '');
+  const [source, setSource] = useState(start?.source ?? '');
+  const [values, setValues] = useState<FormValues>(
+    () => start?.values ?? initialValues(category),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const create = useAction(api.createCatalogDevice);
+  const save = useAction((payload: CatalogDeviceCreate) =>
+    editing
+      ? api.updateCatalogDevice(editing.id, {
+          name: payload.name,
+          eprel: payload.eprel,
+          source: payload.source,
+          values: payload.values,
+        })
+      : api.createCatalogDevice(payload),
+  );
 
   const changeCategory = (key: CatalogCategory) => {
     const next = categories.find((item) => item.category === key) ?? categories[0];
     setCategoryKey(next.category);
     setValues(initialValues(next));
     setErrors({});
-    create.reset();
+    save.reset();
   };
 
   const submit = async () => {
@@ -129,18 +203,36 @@ function AddDeviceForm({
     if (!result.payload) {
       return;
     }
-    const created = await create.run(result.payload);
-    if (created) {
-      setName('');
-      setEprel('');
-      setSource('');
-      setValues(initialValues(category));
-      onCreated();
+    const saved = await save.run(result.payload);
+    if (saved) {
+      if (!editing) {
+        setName('');
+        setEprel('');
+        setSource('');
+        setValues(initialValues(category));
+      }
+      onSaved();
     }
   };
 
+  const hint =
+    role === 'admin'
+      ? 'Urzadzenie administratora jest od razu globalne - widza je wszyscy.'
+      : role === 'guest'
+        ? 'Urzadzenie goscia istnieje tylko w tej sesji i nie trafia do bazy.'
+        : 'Nowe urzadzenie jest prywatne. Mozesz je pozniej zglosic do zatwierdzenia jako globalne.';
+
   return (
-    <Card title="Dodaj urzadzenie">
+    <Card
+      title={editing ? `Edycja: ${editing.name}` : 'Dodaj urzadzenie'}
+      action={
+        editing && (
+          <button type="button" className="btn-ghost text-xs" onClick={onCancel}>
+            Anuluj edycje
+          </button>
+        )
+      }
+    >
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -148,11 +240,17 @@ function AddDeviceForm({
           void submit();
         }}
       >
+        <p className="text-xs text-slate-500">
+          {editing && !editing.built_in
+            ? 'Po zmianie parametrow zgloszenie do zatwierdzenia trzeba ponowic.'
+            : hint}
+        </p>
         <label className="block">
           <span className="field-label">Kategoria</span>
           <select
             className="field-input"
             value={categoryKey}
+            disabled={Boolean(editing)}
             onChange={(event) => changeCategory(event.target.value as CatalogCategory)}
           >
             {categories.map((item) => (
@@ -241,31 +339,52 @@ function AddDeviceForm({
           ))}
         </div>
 
-        <button type="submit" className="btn-primary" disabled={create.pending}>
-          {create.pending ? 'Zapisuje...' : 'Dodaj do katalogu'}
+        <button type="submit" className="btn-primary" disabled={save.pending}>
+          {save.pending ? 'Zapisuje...' : editing ? 'Zapisz zmiany' : 'Dodaj do katalogu'}
         </button>
-        {create.error && <ErrorBanner message={create.error} />}
+        {save.error && <ErrorBanner message={save.error} />}
       </form>
     </Card>
   );
 }
 
 export function Devices() {
+  const role = useAuthStore((state) => state.me?.role ?? 'guest');
   const data = useResource(
     () => Promise.all([api.catalogCategories(), api.catalogDevices()]),
     [],
   );
-  const remove = useAction(api.deleteCatalogDevice);
+  const [editing, setEditing] = useState<CatalogDevice | null>(null);
+
+  const change = useAction(async (device: CatalogDevice, action: RowAction) => {
+    if (action === 'delete') {
+      await api.deleteCatalogDevice(device.id);
+    } else if (action === 'submit') {
+      await api.submitCatalogDevice(device.id);
+    } else if (action === 'withdraw') {
+      await api.withdrawCatalogDevice(device.id);
+    }
+    return true;
+  });
 
   const categories = useMemo(() => data.data?.[0] ?? [], [data.data]);
   const devices = useMemo(() => data.data?.[1] ?? [], [data.data]);
 
-  const deleteDevice = async (device: CatalogDevice) => {
-    if (!window.confirm(`Usunac urzadzenie "${device.name}" z katalogu?`)) {
+  const onAction = async (device: CatalogDevice, action: RowAction) => {
+    if (action === 'edit') {
+      setEditing(device);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    remove.reset();
-    await remove.run(device.id);
+    const question = `Usunac urzadzenie "${device.name}" z katalogu?`;
+    if (action === 'delete' && !window.confirm(question)) {
+      return;
+    }
+    change.reset();
+    await change.run(device, action);
+    if (editing?.id === device.id) {
+      setEditing(null);
+    }
     data.reload();
   };
 
@@ -282,9 +401,9 @@ export function Devices() {
         <p className="text-sm text-slate-400">
           Urzadzenia sa opisane tylko danymi z etykiet energetycznych UE, kart produktu i kart
           katalogowych. Wielkosci, ktorych dokumenty nie podaja, sa stalymi modelu opisanymi w
-          dokumentacji.
+          dokumentacji. Widzisz urzadzenia globalne oraz wlasne.
         </p>
-        {remove.error && <ErrorBanner message={remove.error} />}
+        {change.error && <ErrorBanner message={change.error} />}
         {categories.map((category) => {
           const items = devices.filter((device) => device.category === category.category);
           return (
@@ -301,8 +420,9 @@ export function Devices() {
                       key={device.id}
                       device={device}
                       category={category}
-                      deleting={remove.pending}
-                      onDelete={(item) => void deleteDevice(item)}
+                      role={role}
+                      busy={change.pending}
+                      onAction={(item, action) => void onAction(item, action)}
                     />
                   ))}
                 </ul>
@@ -313,7 +433,17 @@ export function Devices() {
       </div>
       {categories.length > 0 && (
         <div>
-          <AddDeviceForm categories={categories} onCreated={data.reload} />
+          <DeviceForm
+            key={editing?.id ?? 'new'}
+            categories={categories}
+            editing={editing}
+            role={role}
+            onSaved={() => {
+              setEditing(null);
+              data.reload();
+            }}
+            onCancel={() => setEditing(null)}
+          />
         </div>
       )}
     </div>

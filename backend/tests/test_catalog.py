@@ -408,11 +408,13 @@ class TestCatalogApi:
         created = client.post(f"{API}/catalog/devices", json=USER_FRIDGE)
         assert created.status_code == 201
         device = created.json()
-        assert device["id"] == "lodowka-testowa-xl"
+        # Losowy sufiks: po identyfikatorze nie da sie sprawdzic, czy cudze urzadzenie istnieje.
+        assert device["id"].startswith("lodowka-testowa-xl-")
         assert device["built_in"] is False
+        assert device["status"] == "private"
 
-        duplicate = client.post(f"{API}/catalog/devices", json={**USER_FRIDGE, "id": device["id"]})
-        assert duplicate.status_code == 409
+        explicit = client.post(f"{API}/catalog/devices", json={**USER_FRIDGE, "id": device["id"]})
+        assert explicit.status_code == 403
 
         deleted = client.delete(f"{API}/catalog/devices/{device['id']}")
         assert deleted.status_code == 204
@@ -426,11 +428,16 @@ class TestCatalogApi:
         assert response.status_code == 422
         assert "annual_energy_kwh" in response.json()["detail"]
 
-    def test_builtin_device_cannot_be_overwritten_or_deleted(self, client: TestClient) -> None:
+    def test_builtin_device_cannot_be_overwritten_or_deleted(
+        self, client: TestClient, admin_client: TestClient
+    ) -> None:
         payload = {**USER_FRIDGE, "id": "samsung-rb38c7agws9"}
 
-        assert client.post(f"{API}/catalog/devices", json=payload).status_code == 409
+        assert client.post(f"{API}/catalog/devices", json=payload).status_code == 403
+        assert admin_client.post(f"{API}/catalog/devices", json=payload).status_code == 409
         assert client.delete(f"{API}/catalog/devices/samsung-rb38c7agws9").status_code == 403
+        updated = client.put(f"{API}/catalog/devices/samsung-rb38c7agws9", json=USER_FRIDGE)
+        assert updated.status_code == 403
 
 
 class TestBuildingsApi:
@@ -469,9 +476,10 @@ class TestBuildingsApi:
         assert client.post(f"{API}/buildings", json=self.draft(floors=2)).status_code == 422
 
     def test_user_building_runs_comparison_and_can_be_deleted(self, client: TestClient) -> None:
-        fridge = client.post(f"{API}/catalog/devices", json={**USER_FRIDGE, "id": "moja-lodowka"})
+        fridge = client.post(f"{API}/catalog/devices", json=USER_FRIDGE)
         assert fridge.status_code == 201
-        devices = {**HOUSE_DEVICES, "refrigerator": "moja-lodowka"}
+        fridge_id = fridge.json()["id"]
+        devices = {**HOUSE_DEVICES, "refrigerator": fridge_id}
 
         created = client.post(f"{API}/buildings", json=self.draft(devices=devices))
         assert created.status_code == 201
@@ -481,8 +489,8 @@ class TestBuildingsApi:
         listed = {item["id"]: item for item in client.get(f"{API}/scenarios").json()}
         assert listed[building_id]["custom"] is True
         assert listed["default"]["custom"] is False
-        conflict = client.post(f"{API}/buildings", json=self.draft(id=building_id))
-        assert conflict.status_code == 409
+        explicit = client.post(f"{API}/buildings", json=self.draft(id=building_id))
+        assert explicit.status_code == 403
 
         comparison = client.post(
             f"{API}/comparisons",
@@ -497,14 +505,14 @@ class TestBuildingsApi:
         assert comparison.status_code == 201
         assert comparison.json()["scenario_id"] == building_id
 
-        in_use = client.delete(f"{API}/catalog/devices/moja-lodowka")
+        in_use = client.delete(f"{API}/catalog/devices/{fridge_id}")
         assert in_use.status_code == 409
         assert building_id in in_use.json()["detail"]
 
         assert client.delete(f"{API}/buildings/{building_id}").status_code == 204
         assert client.delete(f"{API}/buildings/{building_id}").status_code == 404
         assert client.get(f"{API}/scenarios/{building_id}").status_code == 404
-        assert client.delete(f"{API}/catalog/devices/moja-lodowka").status_code == 204
+        assert client.delete(f"{API}/catalog/devices/{fridge_id}").status_code == 204
 
     def test_builtin_building_cannot_be_deleted(self, client: TestClient) -> None:
         assert client.delete(f"{API}/buildings/default").status_code == 403

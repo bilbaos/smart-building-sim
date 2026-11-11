@@ -29,10 +29,10 @@ przebiegi moga wspoldzielic identyczne dane wejsciowe i roznic sie wylacznie str
 | thermal,       |          +--------------------+        +-----------+----------+
 | environment    |                                                    |
 +-------+--------+                                        +-----------v----------+
-        |                                                 | storage/ (SQLite)    |
-+-------v--------+                                        | historia przebiegow  |
-| tariff/        |                                        +----------------------+
-| krzywe cen,    |
+        |                                                 | storage/ (SQLAlchemy |
++-------v--------+                                        | + Alembic) albo      |
+| tariff/        |                                        | pamiec sesji goscia  |
+| krzywe cen,    |                                        +----------------------+
 | kalendarz swiat|
 +----------------+
 ```
@@ -119,14 +119,29 @@ je do obu przebiegow, prowadzi przebiegi wsadowe (`run_batch`, `compare`) oraz n
 asynchroniczne, ktorych stan zyje w instancji serwisu - dlatego serwis jest pojedynczy na
 caly czas dzialania aplikacji. Scenariusze pobiera z `CatalogService`.
 
-### `storage/` - historia
+### `storage/` - baza danych
 
-Baza przechowuje historie przebiegow i porownan oraz urzadzenia i budynki uzytkownika
-(tabele `catalog_devices` i `buildings`; dane jako dokument JSON). Kolumny skalarne (koszt, cena srednia, moc szczytowa, ocena komfortu) sluza do listowania
-i sortowania w interfejsie, a pelne raporty i szeregi czasowe sa zapisywane jako dokumenty
-JSON. Uklad pozwala rozwijac strukture raportu bez migracji bazy - w projekcie badawczym
-zestaw wskaznikow jeszcze ewoluuje. Schemat tworzy sie leniwie przy pierwszym uzyciu
-sesji, wiec skrypty offline nie wymagaja osobnej inicjalizacji.
+Trwale dane (konta, sesje kont, urzadzenia, konfiguracje, taryfy z wersjami cennikow,
+przebiegi, szeregi czasowe, porownania) leza w bazie relacyjnej obslugiwanej przez
+SQLAlchemy 2. Schemat tworza **wylacznie migracje Alembic** (`backend/migrations/`);
+serwer przy starcie podnosi baze do najnowszej rewizji i zasiewa dane domyslne
+(`SBS_AUTO_MIGRATE`), a test `test_migrations_create_exactly_the_model_schema` pilnuje, ze modele ORM i
+migracje opisuja ten sam schemat. Szczegoly w sekcji
+[Konta, uprawnienia i baza danych](#konta-uprawnienia-i-baza-danych).
+
+### `auth/` - uwierzytelnianie i polityka dostepu
+
+| Modul | Rola |
+| --- | --- |
+| `passwords.py` | Argon2id (`argon2-cffi`), zasady loginu i sily hasla, porownanie w stalym czasie takze dla nieistniejacego konta. |
+| `principal.py` | `Principal` - kto wywoluje: rola (`guest`, `user`, `admin`), konto albo sesja goscia, token CSRF. |
+| `policy.py` | **Jedyne miejsce decyzji o dostepie**: zakres wlasciciela zapytan, prawo edycji, przejscia statusow urzadzen, zakaz usuniecia wlasnego konta. |
+| `rate_limit.py` | Limit prob w oknie przesuwnym (logowanie, zakladanie kont i sesji goscia). |
+
+`services/workspace.py` udostepnia jednolity interfejs przestrzeni roboczej: dla konta to
+repozytoria bazy filtrowane po `owner_id`, dla goscia - jego magazyn w pamieci
+(`services/guest_store.py`). Serwisy symulacji i katalogu nie wiedza, z ktorym wariantem
+pracuja, wiec logika symulacji i optymalizacji pozostala bez zmian.
 
 ### `frontend/` - interfejs
 
@@ -134,13 +149,18 @@ sesji, wiec skrypty offline nie wymagaja osobnej inicjalizacji.
 | --- | --- |
 | Konfigurator | wybor scenariusza, taryfy, daty, dlugosci, ziarna i trybu; podglad krzywej cen wybranej doby |
 | Pulpit | przebieg na zywo lub raport zakonczonego przebiegu: rzut mieszkania z kafelkami urzadzen, wykresy mocy i temperatur, panel sterowania recznego |
-| Porownanie | panel oszczednosci, wykresy zestawiajace oba przebiegi, raporty obok siebie, eksport CSV |
-| Historia | zapisane porownania i przebiegi z filtrowaniem i sortowaniem |
-| Moje budynki | lista budynkow i kreator w trzech krokach: dane budynku, urzadzenia z katalogu, podglad wyliczonych parametrow i zapis |
-| Katalog urzadzen | urzadzenia wedlug kategorii ze zrodlem danych i formularz dodania urzadzenia budowany z opisu pol kategorii |
+| Logowanie | logowanie, rejestracja i "Kontynuuj jako gosc"; pokazywane, gdy nie ma sesji |
+| Porownanie | panel oszczednosci, wykresy zestawiajace oba przebiegi, raporty obok siebie, eksport CSV i JSON |
+| Historia | (konto) zapisane porownania i przebiegi z filtrowaniem, sortowaniem, wersja cennika i eksportem |
+| Moje budynki | lista budynkow (3 domyslne + wlasne) i kreator w trzech krokach; edycja i usuwanie wlasnych |
+| Katalog urzadzen | urzadzenia globalne i wlasne ze statusem, formularz dodania i edycji, zgloszenie do zatwierdzenia |
+| Panel administratora | (administrator) urzadzenia do zatwierdzenia, edycja cennikow z historia wersji, konta z usuwaniem, wszystkie przebiegi |
 
 Stan przebiegu na zywo trzyma sklep Zustand z buforem cyklicznym ostatnich 720 probek -
-dluga sesja nie moze zajac dowolnej ilosci pamieci przegladarki.
+dluga sesja nie moze zajac dowolnej ilosci pamieci przegladarki. Drugi sklep
+(`useAuthStore`) trzyma biezaca sesje z `/api/auth/me` i token CSRF; po odpowiedzi 401
+interfejs wraca do ekranu logowania. Menu i trasy sa dopasowane do roli (`lib/access.ts`),
+ale to tylko wygoda - uprawnienia egzekwuje backend.
 
 ## Przeplyw danych w porownaniu
 
@@ -149,7 +169,8 @@ dluga sesja nie moze zajac dowolnej ilosci pamieci przegladarki.
    domownikow, plan zgloszen uzytkownika.
 3. Powstaja dwa niezalezne swiaty urzadzen, kazdy ze swoja strategia; runnery przeliczaja
    ten sam przedzial czasu.
-4. Z wynikow powstaja dwa raporty i jedno porownanie; wszystko trafia do bazy.
+4. Z wynikow powstaja dwa raporty i jedno porownanie; u konta trafiaja do bazy (z
+   wlascicielem, migawka konfiguracji i wersja cennika), u goscia - do pamieci sesji.
 5. Klient otrzymuje `ComparisonReport` i moze pobrac szeregi czasowe albo eksport CSV.
 
 ## Kluczowe decyzje projektowe
@@ -162,3 +183,165 @@ dluga sesja nie moze zajac dowolnej ilosci pamieci przegladarki.
 | Zasada zobowiazania (raz podjeta decyzja nie jest cofana) | Stabilne zachowanie i mozliwosc przesledzenia decyzji w raporcie. |
 | Ochrona przylacza w obu scenariuszach | Zabezpieczenie glowne jest wlasciwoscia instalacji, nie systemu optymalizacji. |
 | Komfort jako ograniczenie twarde | Bez tego najtanszym rozwiazaniem byloby nie wykonywac zadan. |
+| Nieprzezroczysta sesja w ciasteczku httpOnly zamiast JWT | Sesje mozna natychmiast uniewaznic (wylogowanie, usuniecie konta); token jest niedostepny dla skryptow strony. |
+| Jedna polityka dostepu (`auth/policy.py`) | Uprawnienia nie sa rozsiane po endpointach; kazde zapytanie do bazy dostaje zakres wlasciciela z polityki. |
+| Wersje cennikow zamiast nadpisywania cen | Stary przebieg zawsze wskazuje ceny, z ktorymi go policzono. |
+| Gosc w pamieci serwera | Pelna funkcjonalnosc bez zapisu w bazie; dane znikaja razem z sesja. |
+
+## Konta, uprawnienia i baza danych
+
+### Role
+
+| Rola | Widzi | Zmienia |
+| --- | --- | --- |
+| Gosc | urzadzenia globalne + wlasne z sesji, 3 konfiguracje domyslne + wlasne z sesji, przebiegi i porownania z sesji | wlasne zasoby sesji; brak historii i panelu administratora (`403`) |
+| Uzytkownik | urzadzenia globalne + wlasne, 3 konfiguracje domyslne + wlasne, pelna historia wlasnych przebiegow | tylko wlasne urzadzenia, konfiguracje i przebiegi |
+| Administrator | wszystkie urzadzenia (takze prywatne), wszystkie przebiegi i porownania, konta | zatwierdza i odrzuca urzadzenia, publikuje wersje cennikow, usuwa konta (poza wlasnym) |
+
+"Kontynuuj jako gosc" (`POST /api/auth/guest`) zaklada anonimowa sesje bez konta. Jej
+urzadzenia, budynki, przebiegi (z szeregami czasowymi) i porownania zyja w magazynie
+`GuestStore` w pamieci procesu i znikaja po wylogowaniu, 120 minutach bezczynnosci albo
+restarcie serwera. Do bazy nie trafia zaden rekord goscia - pilnuje tego test
+`test_full_guest_workflow_writes_nothing_to_the_database`. Eksport CSV/JSON dziala z pamieci
+sesji, wiec gosc moze zachowac wyniki tylko na swoim komputerze.
+
+### Uwierzytelnianie
+
+- **Hasla**: Argon2id (parametry domyslne `argon2-cffi`, zgodne z RFC 9106) - odporny na
+  ataki GPU dzieki kosztowi pamieciowemu. Przy logowaniu skrot jest przeliczany, gdy
+  zmienia sie parametry (`needs_rehash`). Nieistniejacy login wykonuje te sama prace na
+  skrocie zastepczym, wiec czas odpowiedzi nie zdradza, czy konto istnieje.
+- **Sila hasla**: co najmniej 10 znakow z 3 grup (male i wielkie litery, cyfry, znaki
+  specjalne), co najmniej 5 roznych znakow, bez loginu i spoza listy najczestszych hasel.
+- **Sesja**: losowy token (256 bitow) w ciasteczku `sbs_session` z `HttpOnly`,
+  `SameSite=Lax`, `Secure` po wlaczeniu `SBS_COOKIE_SECURE`. Serwer trzyma tylko skrot
+  SHA-256 tokenu (tabela `user_sessions` z data wygasniecia, domyslnie 7 dni). Wybor
+  zamiast JWT: frontend i API sa pod jednym adresem (proxy Vite / serwer statyczny), wiec
+  ciasteczko dziala bez dodatkowej konfiguracji, a sesje da sie natychmiast uniewaznic -
+  usuniecie konta kasuje kaskadowo jego sesje. JWT wymagalby listy uniewaznionych tokenow.
+- **CSRF**: poza `SameSite=Lax` kazda sesja ma wlasny token (synchronizer token).
+  Interfejs dostaje go z `/api/auth/me` i odsyla w naglowku `X-CSRF-Token` przy kazdym
+  `POST`/`PUT`/`DELETE`; tokeny porownywane sa w stalym czasie. Zadania zakladajace sesje
+  (logowanie, rejestracja, gosc) wymagaja obecnosci naglowka - obca strona nie ustawi go
+  bez zgody CORS, wiec nie podmieni sesji ofiary.
+- **Limity prob**: 5 nieudanych logowan na login i 20 na adres IP w 15 minut (odpowiedz
+  `429` z `Retry-After`); 20 nowych kont lub sesji goscia na adres IP na godzine.
+- **WebSocket**: telemetria wymaga sesji z ciasteczka (`4401`), cudzy przebieg zamyka
+  polaczenie jak nieistniejacy (`4404`); opcjonalna lista dozwolonych `Origin` (`4403`).
+
+### Autoryzacja
+
+Wszystkie routery poza `/api/auth` sa dolaczane z zaleznoscia `get_principal`
+(`app/api/__init__.py`), wiec nowy endpoint nie moze pominac uwierzytelnienia; router
+`/api/admin` ma dodatkowo `require_admin`. O dostepie do zasobu decyduje wylacznie
+`auth/policy.py`, a repozytoria dostaja z niej zakres wlasciciela i dokladaja go do
+kazdego zapytania (`WHERE owner_id = ...`).
+
+Spojna zasada kodow odpowiedzi:
+
+- **404** - zasob niewidoczny dla wywolujacego: cudzy albo nieistniejacy, z tym samym
+  komunikatem. Zgadniety identyfikator cudzego przebiegu, porownania, urzadzenia czy
+  budynku niczego nie zdradza (`tests/test_access.py`).
+- **403** - zasob widoczny, ale tylko do odczytu (urzadzenie globalne, konfiguracja
+  domyslna) albo funkcja wymagajaca innej roli (historia dla goscia, panel administratora).
+- **401** - brak sesji; **429** - przekroczony limit prob.
+
+### Cykl zycia urzadzenia
+
+| Przejscie | Kto | Skutek |
+| --- | --- | --- |
+| (nowe) -> `private` | uzytkownik | widzi je tylko autor |
+| (nowe) -> `approved` | administrator | od razu globalne |
+| `private`, `rejected` -> `pending` | autor (zglos) | trafia na liste do zatwierdzenia |
+| `pending` -> `private` | autor (wycofaj) | zgloszenie anulowane |
+| `pending` -> `approved` | administrator (approve) | globalne, bez wlasciciela |
+| `pending` -> `rejected` | administrator (reject) | z uzasadnieniem dla autora |
+| `approved` -> `private` | administrator (revoke) | wraca do prywatnych autora |
+
+- Urzadzenie uzytkownika powstaje jako `private` (widzi je tylko autor). Autor moze je
+  zglosic (`pending`) i wycofac zgloszenie. Edycja zgloszonego urzadzenia cofa je do
+  `private` - administrator zatwierdza zawsze te parametry, ktore ogladal.
+- `approve`: `pending -> approved`, urzadzenie traci wlasciciela (`owner_id = NULL`) i jest
+  globalne; autor zostaje zapisany w `author_id`. Urzadzenie administratora jest
+  `approved` od razu.
+- `reject`: `pending -> rejected` z uzasadnieniem widocznym dla autora, ktory moze
+  poprawic urzadzenie i zglosic je ponownie.
+- `revoke`: `approved -> private` u autora. Odrzucane (`409`), gdy urzadzenie jest uzywane
+  w konfiguracjach innych uzytkownikow (ich budynki przestalyby sie skladac) albo nie ma
+  autora (urzadzenie systemowe z seeda).
+- Ograniczenie `CHECK` w bazie wiaze status z wlascicielem: `approved` wtedy i tylko
+  wtedy, gdy `owner_id IS NULL`.
+
+### Wersjonowanie cennikow
+
+Taryfa (`tariffs`) ma ciag niezmiennych wersji (`tariff_versions`: numer, data
+obowiazywania, pelna definicja w formacie pliku `data/tariffs/*.json`, autor, opis
+zmiany). Administrator publikuje nowa wersje (`POST /api/admin/tariffs/{id}/versions`);
+starszych nie da sie zmienic ani usunac. Nowe symulacje licza wedlug najnowszej wersji,
+a kazdy przebieg i porownanie zapisuje klucz obcy `tariff_version_id` - stary wynik
+zawsze wskazuje ceny, z ktorymi go policzono, a `GET /api/simulations/{id}/inputs` zwraca
+te definicje razem z migawka konfiguracji, wiec przebieg mozna odtworzyc. Seed zasiewa
+wersje 1 z plikow i nie nadpisuje pozniejszych zmian.
+
+### Usuwanie konta
+
+Administrator usuwa konto (`DELETE /api/admin/users/{id}`); wlasnego usunac nie moze
+(`403`). Skutki wynikaja z kluczy obcych:
+
+| Dane | Zachowanie |
+| --- | --- |
+| sesje, prywatne / oczekujace / odrzucone urzadzenia, konfiguracje z powiazaniami, przebiegi z szeregami czasowymi, porownania | `ON DELETE CASCADE` - usuwane |
+| urzadzenia zatwierdzone jako globalne | zostaja (nie maja wlasciciela); `author_id` -> `NULL` (`SET NULL`) |
+| wersje cennikow opublikowane przez administratora, decyzje o urzadzeniach | zostaja; `created_by_id`, `reviewed_by_id` -> `NULL` |
+
+Trwajace przebiegi na zywo usuwanego konta sa zatrzymywane, a odpowiedz podaje, ile
+rekordow usunieto i ile urzadzen globalnych zostalo.
+
+### Silnik i schemat bazy
+
+**SQLite** z wlaczonymi kluczami obcymi (`PRAGMA foreign_keys=ON`, `busy_timeout`). Aplikacja
+jest jednym procesem serwera z umiarkowanym ruchem zapisow (przebieg zapisuje sie raz,
+po zakonczeniu), wiec SQLite nie wymaga osobnej uslugi, dziala w Codespaces i offline, a
+baza to jeden plik latwy do archiwizacji razem z wynikami pracy. Modele SQLAlchemy nie
+uzywaja niczego specyficznego dla SQLite (JSON, `LargeBinary`, `CHECK`, nazwane
+ograniczenia), wiec przejscie na PostgreSQL to zmiana `SBS_DATABASE_URL` na
+`postgresql+psycopg://...` i instalacja sterownika - potrzebne, gdy serwer ma dzialac w
+wielu procesach.
+
+| Tabela | Zawartosc | Klucze, indeksy, ograniczenia |
+| --- | --- | --- |
+| `users` | login, skrot hasla, rola (`user`/`admin`), data utworzenia | `UNIQUE(login)`, `CHECK(role)` |
+| `user_sessions` | skrot tokenu, token CSRF, daty utworzenia, aktywnosci i wygasniecia | FK `user_id` CASCADE, indeksy `user_id`, `expires_at` |
+| `devices` | kategoria, nazwa, parametry symulatora (JSON z polami certyfikatu), wlasciciel, autor, status, uwaga i autor decyzji, znaczniki czasu | `UNIQUE(slug)`, FK `owner_id` CASCADE, `author_id`/`reviewed_by_id` SET NULL, indeksy `owner_id`, `author_id`, `status`, `category`, `CHECK` statusu i wlasciciela |
+| `configurations` | 3 domyslne (`is_default`, bez wlasciciela) i konfiguracje uzytkownikow, opis budynku (JSON) | `UNIQUE(slug)`, FK `owner_id` CASCADE, indeks `owner_id`, `CHECK(NOT is_default OR owner_id IS NULL)` |
+| `configuration_devices` | relacja konfiguracja <-> urzadzenie (jedno urzadzenie na kategorie) | PK (`configuration_id`, `category`), FK konfiguracji CASCADE, FK urzadzenia bez kaskady - nie mozna usunac uzywanego urzadzenia |
+| `tariffs`, `tariff_versions` | taryfa i niezmienne wersje cennika | `UNIQUE(tariff_id, version)`, indeks `tariff_id` |
+| `runs` | wlasciciel, konfiguracja i jej migawka, taryfa i wersja cennika, parametry wejsciowe, wskazniki do sortowania, pelny raport (JSON), czas obliczen, data uruchomienia | FK `owner_id` CASCADE, `configuration_id` SET NULL, `tariff_version_id`; indeksy `owner_id`, `created_at`, `scenario_id`, `tariff_id`, `strategy` |
+| `run_timeseries` | szereg czasowy przebiegu: kodowanie, liczba probek, dane binarne | PK = FK `run_id` CASCADE |
+| `comparisons` | wlasciciel, oba przebiegi, wersja cennika, oszczednosci, pelny raport | FK przebiegow i wlasciciela CASCADE, indeksy `owner_id`, `created_at` |
+
+**Migawka konfiguracji**: przebieg zapisuje pelny opis budynku z chwili uruchomienia
+(`configuration_snapshot`) - pozniejsza edycja albo usuniecie budynku nie zmienia
+historii; `configuration_id` sluzy tylko do nawigacji i po usunieciu budynku staje sie
+`NULL`.
+
+**Szeregi czasowe**: jeden wiersz `run_timeseries` na przebieg z cala lista probek jako
+JSON skompresowany gzipem (`LargeBinary`). Szereg jest zawsze czytany i zapisywany w
+calosci (wykres, eksport), nigdy filtrowany po wartosciach w SQL. Osobna tabela probek
+oznaczalaby ok. 670 wierszy na tydzien przebiegu (krok zapisu 15 min) i ponad 35 tys. na
+rok, z narzutem indeksu na kazdy wiersz; kolumna JSON w wierszu `runs` spowalnialaby
+listowanie historii. Skompresowany blob w osobnej tabeli zajmuje kilkanascie razy mniej
+miejsca, nie obciaza zapytan o historie i jest kasowany kaskadowo z przebiegiem.
+
+### Dane poczatkowe i migracja
+
+- `python scripts/seed.py` (oraz start serwera przy `SBS_AUTO_MIGRATE=true`) podnosi
+  schemat migracjami i idempotentnie zasiewa: taryfy (wersja 1 z `data/tariffs/*.json`),
+  urzadzenia globalne z `data/catalog/devices.yaml`, 3 konfiguracje domyslne z
+  `data/buildings/*.yaml` oraz pierwsze konto administratora ze zmiennych
+  `SBS_ADMIN_LOGIN` i `SBS_ADMIN_PASSWORD` (haslo musi spelniac zasady sily; brak
+  zmiennych - konto nie powstaje). Dane logowania nie sa zapisane w kodzie.
+- `python scripts/migrate_legacy.py --owner <login>` jednorazowo importuje dane ze starej
+  bazy `data/simulations.db` (sprzed kont): urzadzenia i budynki uzytkownika, przebiegi z
+  szeregami czasowymi i porownania trafiaja do wskazanego konta. Import jest idempotentny -
+  rekordy o istniejacych identyfikatorach sa pomijane.

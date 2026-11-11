@@ -30,6 +30,7 @@ from app.services.simulation_service import (  # noqa: E402
     ComparisonRequest,
     SimulationService,
 )
+from app.simulation.runner import TickSample  # noqa: E402
 from app.tariff.registry import DEFAULT_TARIFF_ID  # noqa: E402
 
 
@@ -308,9 +309,8 @@ def _write_outputs(
     )
 
     for label, report in (("bazowy", comparison.baseline), ("optymalizacja", comparison.optimized)):
-        raw = service.repository.get_run_samples(report.run_id)
-        from app.simulation.runner import TickSample
-
+        # Przebiegi skryptu sa systemowe (bez wlasciciela) - widzi je tylko administrator.
+        raw = service.system_workspace.run_samples(report.run_id) or []
         samples = [TickSample.model_validate(item) for item in raw]
         (directory / f"szereg_{stem}_{label}.csv").write_text(
             samples_to_csv(samples), encoding="utf-8"

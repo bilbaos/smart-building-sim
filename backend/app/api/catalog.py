@@ -1,8 +1,8 @@
 """Endpointy katalogowe: taryfy, scenariusze i strategie sterowania.
 
 Interfejs uzytkownika buduje na ich podstawie formularze konfiguracji, dzieki
-czemu lista dostepnych taryf i scenariuszy pozostaje w jednym miejscu - w plikach
-danych, a nie w kodzie frontendu.
+czemu lista dostepnych taryf i scenariuszy pozostaje w jednym miejscu - w bazie
+danych (zasianej z plikow), a nie w kodzie frontendu.
 """
 
 from __future__ import annotations
@@ -11,18 +11,23 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.api.deps import get_simulation_service, get_tariffs
+from app.api.deps import get_simulation_service, get_tariff_service, get_tariffs, get_workspace
 from app.api.schemas import (
     ScenarioSummary,
     StrategyView,
     TariffCurveResponse,
     TariffSummary,
+    TariffVersionSummary,
 )
 from app.control.registry import available_strategies
 from app.services.simulation_service import ScenarioNotFoundError, SimulationService
+from app.services.tariff_service import TariffService
+from app.services.workspace import Workspace
 from app.simulation.factory import build_devices
 from app.simulation.scenario import ScenarioConfig
+from app.storage.repository import TariffVersionView
 from app.tariff.models import TariffDefinition
+from app.tariff.provider import TariffProvider
 from app.tariff.registry import TariffNotFoundError, TariffRegistry
 
 tariffs_router = APIRouter(prefix="/tariffs", tags=["taryfy"])
@@ -35,17 +40,50 @@ strategies_router = APIRouter(prefix="/strategies", tags=["strategie"])
 # ----------------------------------------------------------------------
 @tariffs_router.get("", response_model=list[TariffSummary])
 def list_tariffs(registry: TariffRegistry = Depends(get_tariffs)) -> list[TariffSummary]:
-    """Wszystkie taryfy wczytane z katalogu ``data/tariffs``."""
-    return [_summarize_tariff(definition) for definition in registry.definitions()]
+    """Wszystkie taryfy w obowiazujacych (najnowszych) wersjach cennika."""
+    return [_summarize_tariff(provider) for provider in registry.providers()]
 
 
 @tariffs_router.get("/{tariff_id}", response_model=TariffDefinition)
 def get_tariff(tariff_id: str, registry: TariffRegistry = Depends(get_tariffs)) -> TariffDefinition:
-    """Pelna definicja taryfy w formacie pliku: oplaty stale, strefy, cenniki, harmonogram."""
+    """Obowiazujaca definicja taryfy w formacie pliku: oplaty, strefy, cenniki, harmonogram."""
     try:
         return registry.get(tariff_id).definition
     except TariffNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@tariffs_router.get("/{tariff_id}/versions", response_model=list[TariffVersionSummary])
+def list_tariff_versions(
+    tariff_id: str, tariffs: TariffService = Depends(get_tariff_service)
+) -> list[TariffVersionSummary]:
+    """Historia cennika, od najnowszej wersji."""
+    try:
+        return [version_summary(view) for view in tariffs.versions(tariff_id)]
+    except TariffNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@tariffs_router.get("/{tariff_id}/versions/{version}", response_model=TariffDefinition)
+def get_tariff_version(
+    tariff_id: str, version: int, tariffs: TariffService = Depends(get_tariff_service)
+) -> TariffDefinition:
+    """Definicja taryfy w podanej wersji - ceny, z ktorymi liczono starsze przebiegi."""
+    try:
+        return TariffDefinition.model_validate(tariffs.version(tariff_id, version).definition)
+    except TariffNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+def version_summary(view: TariffVersionView) -> TariffVersionSummary:
+    return TariffVersionSummary(
+        tariff_id=view.tariff_id,
+        version=view.version,
+        valid_from=view.valid_from,
+        note=view.note,
+        created_at=view.created_at,
+        created_by=view.created_by,
+    )
 
 
 @tariffs_router.get("/{tariff_id}/curve", response_model=TariffCurveResponse)
@@ -78,11 +116,14 @@ def get_tariff_curve(
     )
 
 
-def _summarize_tariff(definition: TariffDefinition) -> TariffSummary:
+def _summarize_tariff(provider: TariffProvider) -> TariffSummary:
+    definition = provider.definition
     return TariffSummary(
         id=definition.id,
         name=definition.name,
         description=definition.description,
+        version=provider.version,
+        valid_from=definition.valid_from,
         currency=definition.currency,
         prices_include_vat=definition.prices_include_vat,
         co2_intensity_kg_per_kwh=definition.co2_intensity_kg_per_kwh,
@@ -98,11 +139,12 @@ def _summarize_tariff(definition: TariffDefinition) -> TariffSummary:
 @scenarios_router.get("", response_model=list[ScenarioSummary])
 def list_scenarios(
     service: SimulationService = Depends(get_simulation_service),
+    workspace: Workspace = Depends(get_workspace),
 ) -> list[ScenarioSummary]:
-    """Budynki wbudowane (``data/buildings``) i utworzone w kreatorze, jako scenariusze."""
+    """Trzy konfiguracje domyslne i wlasne budynki wywolujacego, jako scenariusze."""
     return [
-        summarize_scenario(scenario, custom=service.is_custom(scenario.id))
-        for scenario in service.scenarios()
+        summarize_scenario(scenario, custom=service.is_custom(scenario.id, workspace))
+        for scenario in service.scenarios(workspace)
     ]
 
 
@@ -110,10 +152,11 @@ def list_scenarios(
 def get_scenario(
     scenario_id: str,
     service: SimulationService = Depends(get_simulation_service),
+    workspace: Workspace = Depends(get_workspace),
 ) -> ScenarioConfig:
     """Pelna konfiguracja scenariusza - budynek, urzadzenia i reguly zgloszen."""
     try:
-        return service.scenario(scenario_id)
+        return service.scenario(scenario_id, workspace)
     except ScenarioNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 

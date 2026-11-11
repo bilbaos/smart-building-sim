@@ -7,6 +7,7 @@
  */
 
 import type {
+  CatalogDevice,
   CatalogDeviceCreate,
   CatalogValue,
   CategoryDescription,
@@ -41,6 +42,23 @@ export function initialValues(category: CategoryDescription): FormValues {
     }
   }
   return values;
+}
+
+/** Formularz edycji: wartosci zapisanego urzadzenia, a brakujace - domyslne. */
+export function deviceFormInput(
+  category: CategoryDescription,
+  device: CatalogDevice,
+): DeviceFormInput {
+  const values = initialValues(category);
+  for (const field of category.fields) {
+    const value = device.values[field.key];
+    if (value !== null && value !== undefined) {
+      values[field.key] = String(value);
+    } else if (!field.required) {
+      values[field.key] = '';
+    }
+  }
+  return { name: device.name, eprel: device.eprel ?? '', source: device.source, values };
 }
 
 /** Opis zakresu pola do podpowiedzi, np. "> 0 i <= 1000". */

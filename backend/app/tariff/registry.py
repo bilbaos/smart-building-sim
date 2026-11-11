@@ -1,7 +1,9 @@
-"""Rejestr taryf wczytywanych z katalogu ``data/tariffs``."""
+"""Rejestr taryf: z katalogu ``data/tariffs`` albo z dowolnego zrodla (np. bazy danych)."""
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -13,33 +15,60 @@ from app.tariff.provider import TariffProvider
 #: Taryfa domyslna - TAURON G13s "Tanie Godziny", punkt odniesienia porownan.
 DEFAULT_TARIFF_ID = "tauron_g13s"
 
+#: Zrodlo dostawcow cen; dostaje kalendarz swiat wspolny dla calego rejestru.
+ProviderLoader = Callable[[HolidayCalendar], list[TariffProvider]]
+
 
 class TariffNotFoundError(KeyError):
     """Zgloszany, gdy zadana taryfa nie istnieje w rejestrze."""
 
 
 class TariffRegistry:
-    """Laduje wszystkie pliki ``*.json`` z katalogu taryf i udostepnia je po ``id``."""
+    """Taryfy dostepne po ``id``; ``reload`` podmienia caly zestaw atomowo.
 
-    def __init__(self, directory: Path, holiday_calendar: HolidayCalendar | None = None) -> None:
-        self.directory = Path(directory)
+    Bez ``loader`` czyta pliki ``*.json`` z ``directory``. Przebieg pobiera dostawce
+    raz i trzyma go do konca, wiec przeladowanie (nowa wersja cennika) nie zmienia
+    cen przebiegu, ktory juz trwa.
+    """
+
+    def __init__(
+        self,
+        directory: Path | None = None,
+        holiday_calendar: HolidayCalendar | None = None,
+        *,
+        loader: ProviderLoader | None = None,
+    ) -> None:
+        if directory is None and loader is None:
+            raise ValueError("Rejestr taryf wymaga katalogu albo funkcji wczytujacej")
+        self.directory = Path(directory) if directory is not None else None
         self.calendar: HolidayCalendar = holiday_calendar or PolishHolidayCalendar()
+        self._loader = loader
         self._providers: dict[str, TariffProvider] = {}
+        self._lock = threading.Lock()
         self.reload()
 
+    def _load(self) -> list[TariffProvider]:
+        if self._loader is not None:
+            return self._loader(self.calendar)
+        assert self.directory is not None
+        if not self.directory.is_dir():
+            return []
+        return [
+            TariffProvider.from_file(path, self.calendar)
+            for path in sorted(self.directory.glob("*.json"))
+        ]
+
     def reload(self) -> None:
-        providers: dict[str, TariffProvider] = {}
-        if self.directory.is_dir():
-            for path in sorted(self.directory.glob("*.json")):
-                provider = TariffProvider.from_file(path, self.calendar)
-                providers[provider.id] = provider
-        self._providers = providers
+        providers = {provider.id: provider for provider in self._load()}
+        with self._lock:
+            self._providers = providers
 
     def get(self, tariff_id: str) -> TariffProvider:
+        providers = self._providers
         try:
-            return self._providers[tariff_id]
+            return providers[tariff_id]
         except KeyError as exc:
-            available = ", ".join(sorted(self._providers)) or "(brak)"
+            available = ", ".join(sorted(providers)) or "(brak)"
             raise TariffNotFoundError(
                 f"Nie znaleziono taryfy {tariff_id!r}. Dostepne: {available}"
             ) from exc
@@ -53,8 +82,12 @@ class TariffRegistry:
     def ids(self) -> list[str]:
         return sorted(self._providers)
 
+    def providers(self) -> list[TariffProvider]:
+        providers = self._providers
+        return [providers[key] for key in sorted(providers)]
+
     def definitions(self) -> list[TariffDefinition]:
-        return [self._providers[key].definition for key in self.ids()]
+        return [provider.definition for provider in self.providers()]
 
     def __len__(self) -> int:
         return len(self._providers)
@@ -62,5 +95,6 @@ class TariffRegistry:
 
 @lru_cache(maxsize=1)
 def get_tariff_registry() -> TariffRegistry:
+    """Taryfy z plikow - zrodlo zasiewu bazy i testow modelu taryf."""
     settings = get_settings()
     return TariffRegistry(settings.tariffs_dir)

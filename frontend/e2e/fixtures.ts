@@ -160,15 +160,68 @@ const TIMESERIES = (scale: number) =>
     device_power_kw: {},
   }));
 
-/** Podstawia caly katalog i wyniki, ktore interfejs pobiera z backendu. */
-export async function stubBackend(page: Page): Promise<void> {
-  const json = async (route: Parameters<Parameters<Page['route']>[1]>[0], body: unknown) => {
+export interface StubSession {
+  role: 'guest' | 'user' | 'admin';
+  login: string | null;
+  user_id: number | null;
+  csrf_token: string;
+}
+
+export const USER_SESSION: StubSession = {
+  role: 'user',
+  login: 'jan',
+  user_id: 2,
+  csrf_token: 'csrf-test',
+};
+
+export const ADMIN_SESSION: StubSession = {
+  role: 'admin',
+  login: 'admin',
+  user_id: 1,
+  csrf_token: 'csrf-admin',
+};
+
+const GUEST_SESSION: StubSession = {
+  role: 'guest',
+  login: null,
+  user_id: null,
+  csrf_token: 'csrf-guest',
+};
+
+/**
+ * Podstawia caly katalog i wyniki, ktore interfejs pobiera z backendu.
+ *
+ * ``session`` to sesja zwracana przez ``/api/auth/me``; ``null`` - brak ciasteczka
+ * (ekran logowania), a "Kontynuuj jako gosc" zaklada sesje goscia.
+ */
+export async function stubBackend(
+  page: Page,
+  session: StubSession | null = USER_SESSION,
+): Promise<void> {
+  const json = async (
+    route: Parameters<Parameters<Page['route']>[1]>[0],
+    body: unknown,
+    status = 200,
+  ) => {
     await route.fulfill({
-      status: 200,
+      status,
       contentType: 'application/json',
       body: JSON.stringify(body),
     });
   };
+
+  let current = session;
+  await page.route('**/api/auth/me', (route) =>
+    current ? json(route, current) : json(route, { detail: 'Zaloguj sie' }, 401),
+  );
+  await page.route('**/api/auth/guest', (route) => {
+    current = GUEST_SESSION;
+    return json(route, GUEST_SESSION, 201);
+  });
+  await page.route('**/api/auth/logout', (route) => {
+    current = null;
+    return route.fulfill({ status: 204 });
+  });
 
   await page.route('**/api/scenarios', (route) =>
     json(route, [

@@ -7,7 +7,11 @@ services:
       - "8000:8000"
     environment:
       SBS_ALLOW_NETWORK: "true"
-      SBS_DATABASE_URL: "sqlite:////app/data/simulations.db"
+      SBS_DATABASE_URL: "sqlite:////app/data/smart_building.db"
+      SBS_COOKIE_SECURE: "false"
+      # Pierwsze konto administratora - wartosci z pliku .env obok docker-compose.yml.
+      SBS_ADMIN_LOGIN: "${SBS_ADMIN_LOGIN:-}"
+      SBS_ADMIN_PASSWORD: "${SBS_ADMIN_PASSWORD:-}"
     volumes:
       - ./backend/data:/app/data
       - ./backend/exports:/app/exports

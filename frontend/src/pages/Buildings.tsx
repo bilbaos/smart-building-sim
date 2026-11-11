@@ -41,6 +41,7 @@ import {
   validateBasics,
   validateDevices,
 } from '@/lib/buildingWizard';
+import { useAuthStore } from '@/store/useAuthStore';
 
 type Step = 1 | 2 | 3;
 
@@ -335,10 +336,12 @@ function PreviewTable({ parameters }: { parameters: PreviewParameter[] }) {
 function BuildingList({
   buildings,
   onTemplate,
+  onEdit,
   onChanged,
 }: {
   buildings: BuildingView[];
   onTemplate: (draft: BuildingDraft) => void;
+  onEdit: (view: BuildingView) => void;
   onChanged: () => void;
 }) {
   const navigate = useNavigate();
@@ -375,7 +378,7 @@ function BuildingList({
                   {view.custom ? (
                     <Badge className="bg-sky-500/15 text-sky-300">wlasny</Badge>
                   ) : (
-                    <Badge>wbudowany</Badge>
+                    <Badge>domyslny</Badge>
                   )}
                 </p>
                 <p className="text-xs text-slate-500">
@@ -404,6 +407,15 @@ function BuildingList({
                 {view.custom && (
                   <button
                     type="button"
+                    className="btn-ghost px-2 py-1 text-xs"
+                    onClick={() => onEdit(view)}
+                  >
+                    Edytuj
+                  </button>
+                )}
+                {view.custom && (
+                  <button
+                    type="button"
                     className="btn-ghost px-2 py-1 text-xs text-rose-300"
                     disabled={remove.pending}
                     onClick={() => void deleteBuilding(view)}
@@ -426,12 +438,17 @@ export function Buildings() {
     () => Promise.all([api.catalogCategories(), api.catalogDevices(), api.buildings()]),
     [],
   );
+  const role = useAuthStore((state) => state.me?.role ?? 'guest');
   const [draft, setDraft] = useState<BuildingDraft>(() => defaultDraft());
+  // Identyfikator edytowanego wlasnego budynku; null - nowy budynek.
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [step, setStep] = useState<Step>(1);
   const [errors, setErrors] = useState<string[]>([]);
 
   const preview = useAction(api.previewBuilding);
-  const save = useAction(api.createBuilding);
+  const save = useAction((next: BuildingDraft) =>
+    editingId ? api.updateBuilding(editingId, next) : api.createBuilding(next),
+  );
   const [parameters, setParameters] = useState<PreviewParameter[]>([]);
 
   const categories = data.data?.[0] ?? [];
@@ -473,8 +490,9 @@ export function Buildings() {
     }
   };
 
-  const startFrom = (next: BuildingDraft) => {
+  const startFrom = (next: BuildingDraft, id: string | null = null) => {
     setDraft(next);
+    setEditingId(id);
     setErrors([]);
     setStep(1);
     preview.reset();
@@ -491,7 +509,7 @@ export function Buildings() {
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
       <Card
-        title="Kreator budynku"
+        title={editingId ? `Edycja budynku: ${draft.name}` : 'Kreator budynku'}
         action={
           <button
             type="button"
@@ -502,6 +520,11 @@ export function Buildings() {
           </button>
         }
       >
+        <p className="mb-4 text-xs text-slate-500">
+          {role === 'guest'
+            ? 'Budynek goscia istnieje tylko w tej sesji - nie jest zapisywany w bazie.'
+            : 'Twoje budynki widzisz tylko Ty. Trzech konfiguracji domyslnych nie mozna zmieniac, ale mozna ich uzyc jako szablonu.'}
+        </p>
         <ol className="mb-5 flex flex-wrap gap-2" aria-label="Kroki kreatora">
           {STEPS.map((item) => (
             <li key={item.step}>
@@ -565,14 +588,26 @@ export function Buildings() {
                 disabled={save.pending || preview.pending || parameters.length === 0}
                 onClick={() => void submit()}
               >
-                {save.pending ? 'Zapisuje...' : 'Zapisz i przejdz do symulacji'}
+                {save.pending
+                  ? 'Zapisuje...'
+                  : editingId
+                    ? 'Zapisz zmiany i przejdz do symulacji'
+                    : 'Zapisz i przejdz do symulacji'}
               </button>
             )}
           </div>
         </div>
       </Card>
 
-      <BuildingList buildings={buildings} onTemplate={startFrom} onChanged={data.reload} />
+      <BuildingList
+        buildings={buildings}
+        onTemplate={(next) => startFrom(next)}
+        onEdit={(view) => startFrom({ ...view.spec }, view.spec.id)}
+        onChanged={() => {
+          setEditingId(null);
+          data.reload();
+        }}
+      />
     </div>
   );
 }

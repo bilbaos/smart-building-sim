@@ -18,15 +18,22 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 | Planer regulowy: terminy urzadzen zaleznych, okna ladowania | `backend/tests/test_rule_based.py` | 2 |
 | Plan magazynu energii: PV latem, arbitraz zima, straty, moc przylacza | `backend/tests/test_battery_plan.py` | 14 |
 | Katalog i kreator: przeliczenia danych certyfikatow, opis kategorii, skladanie budynku, endpointy katalogu i budynkow | `backend/tests/test_catalog.py` | 47 |
-| **Backend razem** | | **344** |
+| Konta i sesja: sila hasla, Argon2id, limit prob logowania, ciasteczko sesji, CSRF, sesja goscia bez zapisu do bazy | `backend/tests/test_auth.py` | 29 |
+| Kontrola dostepu: izolacja danych uzytkownikow, zatwierdzanie urzadzen, wersje cennikow, usuwanie kont | `backend/tests/test_access.py` | 25 |
+| Baza danych: migracje, klucze obce i ograniczenia, seed, import starej bazy, kodek szeregu czasowego | `backend/tests/test_storage.py` | 14 |
+| **Backend razem** | | **412** |
 | Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
-| Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania | `frontend/tests/catalogForm.test.ts` | 9 |
+| Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania, edycja zapisanego | `frontend/tests/catalogForm.test.ts` | 10 |
+| Menu i akcje wedlug roli, statusy urzadzen | `frontend/tests/access.test.ts` | 8 |
+| Edytor cennika: wczytanie definicji, walidacja cen, lista zmian | `frontend/tests/tariffEditor.test.ts` | 4 |
+| Sklep sesji: brak sesji, naglowek CSRF, porownania goscia, wygasniecie | `frontend/tests/authStore.test.ts` | 4 |
 | Kreator budynku: urzadzenia wymagane i niedozwolone, zmiana typu, walidacja krokow | `frontend/tests/buildingWizard.test.ts` | 16 |
 | Pasmo komfortu w konfiguratorze: walidacja granic, pola zadania | `frontend/tests/comfortBand.test.ts` | 6 |
 | Nazwy stref w nomenklaturze taryfy | `frontend/tests/zones.test.ts` | 4 |
 | Sklep stanu przebiegu na zywo | `frontend/tests/store.test.ts` | 5 |
 | Kafelek urzadzenia | `frontend/tests/DeviceTile.test.tsx` | 6 |
 | Sciezka uzytkownika end-to-end | `frontend/e2e/comparison.spec.ts` | 3 |
+| Ekran logowania, sesja goscia, menu administratora end-to-end | `frontend/e2e/auth.spec.ts` | 3 |
 
 ## Uruchomienie
 
@@ -43,8 +50,11 @@ npm run test:e2e                      # Playwright (stubowane API)
 npm run lint && npm run typecheck
 ```
 
-Testy korzystaja z odizolowanego srodowiska: tymczasowej bazy SQLite i **wymuszonego trybu
-offline** pogody. Zestaw nie wymaga sieci i nie modyfikuje danych roboczych.
+Testy korzystaja z odizolowanego srodowiska: tymczasowej bazy SQLite tworzonej migracjami
+Alembic i **wymuszonego trybu offline** pogody. Zestaw nie wymaga sieci i nie modyfikuje
+danych roboczych. Klient testowy API jest zalogowanym uzytkownikiem z tokenem CSRF, a testy
+dostepu tworza osobne konta uzytkownikow, sesje gosci i logowanie administratora ze
+zmiennych srodowiskowych ustawionych na czas testow.
 
 ## Poziom 1: taryfa
 
@@ -181,6 +191,37 @@ pochodzi - inaczej zmiana zrodla konfiguracji zmienilaby wynik porownania. Spraw
   przez budynek (409), konflikt identyfikatora (409), niepoprawne wartosci (422), podglad
   budynku, budynek uzytkownika rowny wbudowanemu o tych samych danych oraz usuwanie budynku.
 
+## Poziom 5b: konta, dostep i baza danych
+
+Blad w autoryzacji nie psuje wyniku symulacji, ale ujawnia cudze dane - dlatego kazda
+regula dostepu ma test na prawdziwym API, a nie tylko na funkcji polityki.
+
+- **hasla i logowanie** - odrzucenie slabych hasel z opisem problemu, skrot Argon2id z sola
+  (ten sam ciag daje rozne skroty), haslo nigdy nie jest zapisane jawnie, blokada po 5
+  nieudanych probach z `429` i `Retry-After`, zerowanie licznika po udanym logowaniu,
+  jednakowy `401` dla zlego loginu i zlego hasla,
+- **sesja i CSRF** - ciasteczko `HttpOnly`, uniewaznienie po wylogowaniu, `401` bez sesji,
+  `403` dla zmiany stanu bez tokenu i z tokenem innej sesji, ciasteczko goscia bez daty
+  waznosci (ginie z przegladarka),
+- **gosc** - pelna sciezka (urzadzenie, budynek, przebieg, porownanie, eksport CSV i JSON)
+  nie zmienia liczby wierszy w zadnej tabeli; goscie nie widza nawzajem swoich danych; dane
+  znikaja po wylogowaniu; historia i panel administratora sa niedostepne,
+- **izolacja uzytkownikow** - cudze urzadzenie, budynek, przebieg (takze trwajacy na zywo),
+  porownanie i kanal WebSocket daja ten sam `404` co nieistniejacy identyfikator; cudzego
+  urzadzenia nie da sie uzyc w budynku; zasoby domyslne sa tylko do odczytu,
+- **cykl zycia urzadzenia** - zgloszenie, odrzucenie z uwaga, ponowne zgloszenie,
+  zatwierdzenie i wycofanie; edycja zgloszonego cofa je do prywatnych; niedozwolone przejscia
+  i wycofanie urzadzenia uzywanego przez innych sa odrzucane,
+- **wersje cennika** - nowa wersja zmienia ceny nowych przebiegow, a stare zachowuja wersje
+  i wynik; definicja bez zmian albo z innym identyfikatorem jest odrzucana,
+- **usuwanie kont** - kaskada na prywatne dane i przebiegi, zatwierdzone urzadzenia autora
+  zostaja; administrator nie moze usunac siebie,
+- **schemat** - migracje tworza dokladnie schemat modeli ORM i daja sie cofnac, klucze obce
+  i ograniczenie "zatwierdzone urzadzenie nie ma wlasciciela" dzialaja w bazie, seed jest
+  idempotentny, administrator powstaje tylko ze zmiennych srodowiskowych i nie dostaje
+  resetu hasla, import starej bazy przypisuje dane wskazanemu kontu, a szereg czasowy
+  zapisany gzip-JSON odtwarza sie bez strat.
+
 ## Poziom 6: interfejs
 
 Testy jednostkowe obejmuja formatowanie wartosci w konwencji polskiej (przecinek dziesietny,
@@ -189,11 +230,17 @@ separator tysiecy, jednostki), zachowanie sklepu stanu przebiegu na zywo (rozbio
 kafelek urzadzenia (ikona, stan, moc, pasek postepu, terminy, wybor pol szczegolowych),
 formularz urzadzenia budowany z opisu kategorii (zakresy, przecinek dziesietny, pola
 calkowite i wyboru) oraz logike kreatora budynku (urzadzenia wymagane i niedozwolone dla
-typu, zmiana typu budynku, walidacja krokow).
+typu, zmiana typu budynku, walidacja krokow). Testy rol sprawdzaja menu i przyciski
+widoczne dla goscia, uzytkownika i administratora, edytor cennika - zamiane definicji na
+formularz i z powrotem bez strat oraz komunikaty bledow, a sklep sesji - przejscie do
+ekranu logowania przy `401` i wysylanie tokenu CSRF. Interfejs tylko ukrywa niedostepne
+akcje; o dostepie decyduje backend.
 
 Scenariusze end-to-end (Playwright) przechodza sciezke uzytkownika na **stubowanym API**:
 konfigurator pokazuje dane scenariusza i krzywa cen, utworzenie porownania prowadzi do
-strony wynikow, a historia zawiera zapisane porownanie z mozliwoscia otwarcia.
+strony wynikow, a historia zawiera zapisane porownanie z mozliwoscia otwarcia. Scenariusze
+sesji sprawdzaja ekran logowania i wejscie jako gosc (bez historii i panelu), przekierowanie
+goscia z `/history` oraz menu administratora.
 
 ## Luki i dalsze prace
 

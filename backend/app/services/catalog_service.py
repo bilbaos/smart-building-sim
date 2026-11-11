@@ -1,46 +1,55 @@
-"""Katalog urzadzen i budynkow: pliki wbudowane polaczone z danymi uzytkownika z bazy.
+"""Katalog urzadzen i budynkow widziany przez konkretnego wywolujacego.
 
-Wbudowane urzadzenia i budynki sa tylko do odczytu. Urzadzenia i budynki uzytkownika
-trafiaja do SQLite. Po kazdej zmianie scenariusze sa skladane od nowa, wiec symulacja
-i porownania widza budynki uzytkownika tak samo jak wbudowane.
+Katalog to urzadzenia globalne (zatwierdzone) i wlasne, a scenariusze to trzy
+konfiguracje domyslne i konfiguracje wlasne. Oba zbiory sa skladane przy kazdym
+zadaniu z danych przestrzeni roboczej (``Workspace``), wiec zmiana wprowadzona
+przez jednego uzytkownika nie jest widoczna dla innych, a zatwierdzenie urzadzenia
+przez administratora - od razu dla wszystkich.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import re
+import secrets
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
-from pydantic import ValidationError
-
-from app.catalog.catalog import DeviceCatalog, load_builtin_devices
-from app.catalog.composer import BuildingSpec, compose_all, compose_scenario, load_building_specs
+from app.auth import policy
+from app.auth.errors import AccessDeniedError
+from app.catalog.catalog import DeviceCatalog
+from app.catalog.composer import BuildingSpec, compose_scenario
 from app.catalog.errors import (
     BuildingCompositionError,
     CatalogConflictError,
     CatalogNotFoundError,
-    CatalogReadOnlyError,
 )
-from app.catalog.models import CatalogDevice, parse_device
-from app.core.config import Settings
+from app.catalog.models import CatalogDevice
+from app.services.records import ConfigurationEntry, DeviceEntry
+from app.services.workspace import Workspace
 from app.simulation.scenario import ScenarioConfig
-from app.storage.repository import CatalogRepository
+from app.storage.models import DeviceStatus
+from app.storage.repository import ConfigurationRepository, DeviceRepository
 
 logger = logging.getLogger(__name__)
 
 ID_MAX_LENGTH = 48
+#: Losowy przyrostek identyfikatorow zasobow uzytkownikow (6 znakow szesnastkowych).
+SUFFIX_BYTES = 3
 # Rozklad NFKD nie rozbija litery l z kreska na l i znak diakrytyczny.
 _UNDECOMPOSABLE = str.maketrans({"ł": "l", "Ł": "L"})
 
 
-def make_id(name: str, taken: Iterable[str]) -> str:
-    """Id z nazwy (male litery ASCII, cyfry, myslniki), unikalne wzgledem ``taken``."""
+def slugify(name: str, max_length: int = ID_MAX_LENGTH - 4) -> str:
     normalized = unicodedata.normalize("NFKD", name.translate(_UNDECOMPOSABLE))
     ascii_name = normalized.encode("ascii", "ignore").decode()
-    base = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")[: ID_MAX_LENGTH - 4]
-    base = base.strip("-") or "element"
+    base = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")[:max_length]
+    return base.strip("-") or "element"
+
+
+def make_id(name: str, taken: Iterable[str]) -> str:
+    """Id z nazwy (male litery ASCII, cyfry, myslniki), unikalne wzgledem ``taken``."""
+    base = slugify(name)
     used = set(taken)
     candidate, suffix = base, 2
     while candidate in used:
@@ -49,121 +58,213 @@ def make_id(name: str, taken: Iterable[str]) -> str:
     return candidate
 
 
-class CatalogService:
-    """Sklada scenariusze z budynkow wbudowanych i zapisanych przez uzytkownika."""
+def _new_id(
+    name: str, explicit: str | None, workspace: Workspace, is_taken: Callable[[str], bool]
+) -> str:
+    """Identyfikator nowego zasobu.
 
-    def __init__(self, settings: Settings, repository: CatalogRepository | None = None) -> None:
-        self.repository = repository or CatalogRepository()
-        path = settings.catalog_path
-        self._builtin_devices = load_builtin_devices(path) if path.is_file() else []
-        self._builtin_specs = load_building_specs(settings.buildings_dir)
-        self.catalog = DeviceCatalog(self._builtin_devices)
-        self._user_specs: dict[str, BuildingSpec] = {}
-        self._scenarios: dict[str, ScenarioConfig] = {}
-        self.reload()
+    Wlasny identyfikator moze nadac tylko administrator. Uzytkownik i gosc dostaja
+    nazwe z losowym przyrostkiem - zajetosc identyfikatora nie zdradza wtedy, ze
+    inny uzytkownik ma zasob o podobnej nazwie.
+    """
+    principal = workspace.principal
+    is_admin = principal is None or principal.is_admin
+    if explicit:
+        if not is_admin:
+            raise AccessDeniedError("Wlasny identyfikator moze nadac tylko administrator")
+        return explicit
+    if is_admin:
+        base, suffix = slugify(name), 2
+        candidate = base
+        while is_taken(candidate):
+            candidate = f"{base}-{suffix}"
+            suffix += 1
+        return candidate
+    base = slugify(name, ID_MAX_LENGTH - 2 * SUFFIX_BYTES - 1)
+    while True:
+        candidate = f"{base}-{secrets.token_hex(SUFFIX_BYTES)}"
+        if not is_taken(candidate):
+            return candidate
+
+
+class CatalogService:
+    """Sklada katalog i scenariusze dla przestrzeni roboczej wywolujacego."""
+
+    def __init__(
+        self,
+        devices: DeviceRepository | None = None,
+        configurations: ConfigurationRepository | None = None,
+    ) -> None:
+        self.devices = devices or DeviceRepository()
+        self.configurations = configurations or ConfigurationRepository()
 
     # ------------------------------------------------------------------
     # Odczyt
     # ------------------------------------------------------------------
-    def reload(self) -> None:
-        """Wczytuje dane uzytkownika z bazy; uszkodzone rekordy pomija z ostrzezeniem."""
-        builtin_ids = {device.id for device in self._builtin_devices}
-        user_devices: list[CatalogDevice] = []
-        for device_record in self.repository.list_devices():
+    def device_entries(self, workspace: Workspace) -> list[DeviceEntry]:
+        """Urzadzenia globalne i wlasne; wlasne o id zajetym przez globalne sa pomijane."""
+        global_entries = self.devices.list_global()
+        taken = {entry.slug for entry in global_entries}
+        own = []
+        for entry in workspace.own_devices():
+            if entry.slug in taken:
+                logger.warning("Pomijam urzadzenie %s - id zajete przez globalne", entry.slug)
+                continue
+            own.append(entry)
+        return [*global_entries, *own]
+
+    def catalog(self, workspace: Workspace) -> DeviceCatalog:
+        return DeviceCatalog(entry.device for entry in self.device_entries(workspace))
+
+    def ordered_entries(self, workspace: Workspace) -> list[DeviceEntry]:
+        """Jak ``device_entries``, w kolejnosci katalogu (kategoria, globalne, nazwa)."""
+        entries = {entry.slug: entry for entry in self.device_entries(workspace)}
+        return [
+            entries[device.id]
+            for device in DeviceCatalog(entry.device for entry in entries.values()).devices()
+        ]
+
+    def configuration_entries(self, workspace: Workspace) -> list[ConfigurationEntry]:
+        defaults = self.configurations.list_defaults()
+        taken = {entry.slug for entry in defaults}
+        return [
+            *defaults,
+            *(item for item in workspace.own_configurations() if item.slug not in taken),
+        ]
+
+    def scenarios(self, workspace: Workspace) -> dict[str, ScenarioConfig]:
+        """Scenariusze wywolujacego; budynek, ktorego nie da sie zlozyc, jest pomijany."""
+        catalog = self.catalog(workspace)
+        scenarios: dict[str, ScenarioConfig] = {}
+        for entry in self.configuration_entries(workspace):
             try:
-                device = parse_device(json.loads(device_record.data_json))
-            except (ValueError, TypeError) as exc:
-                logger.warning("Pomijam uszkodzone urzadzenie %s: %s", device_record.id, exc)
-                continue
-            if device.id in builtin_ids:
-                logger.warning("Pomijam urzadzenie %s - id zajete przez wbudowane", device.id)
-                continue
-            user_devices.append(device.model_copy(update={"built_in": False}))
-        self.catalog = DeviceCatalog([*self._builtin_devices, *user_devices])
+                scenarios[entry.slug] = compose_scenario(entry.spec, catalog)
+            except (BuildingCompositionError, CatalogNotFoundError) as exc:
+                logger.warning("Pomijam budynek %s: %s", entry.slug, exc)
+        return scenarios
 
-        scenarios = compose_all(self._builtin_specs, self.catalog)
-        user_specs: dict[str, BuildingSpec] = {}
-        for building_record in self.repository.list_buildings():
-            try:
-                spec = BuildingSpec.model_validate_json(building_record.spec_json)
-            except ValidationError as exc:
-                logger.warning("Pomijam uszkodzony budynek %s: %s", building_record.id, exc)
-                continue
-            if spec.id in scenarios:
-                logger.warning("Pomijam budynek %s - id zajete przez wbudowany", spec.id)
-                continue
-            user_specs[spec.id] = spec
+    def scenario(self, workspace: Workspace, scenario_id: str) -> ScenarioConfig | None:
+        entry = workspace.find_configuration(scenario_id)
+        if entry is None or (
+            workspace.principal is not None
+            and not policy.can_read_configuration(workspace.principal, entry)
+        ):
+            return None
+        return compose_scenario(entry.spec, self.catalog(workspace))
 
-        def skip(spec: BuildingSpec, error: BuildingCompositionError) -> None:
-            logger.warning("Pomijam budynek %s: %s", spec.id, error)
+    def is_custom(self, workspace: Workspace, scenario_id: str) -> bool:
+        entry = workspace.find_configuration(scenario_id)
+        return entry is not None and not entry.is_default
 
-        scenarios.update(compose_all(list(user_specs.values()), self.catalog, on_error=skip))
-        self._user_specs = user_specs
-        self._scenarios = scenarios
-
-    def scenarios(self) -> dict[str, ScenarioConfig]:
-        return self._scenarios
-
-    def is_custom(self, scenario_id: str) -> bool:
-        return scenario_id in self._user_specs
-
-    def specs(self) -> list[tuple[BuildingSpec, bool]]:
-        """Opisy budynkow z flaga ``custom``: najpierw wbudowane, potem uzytkownika."""
-        builtin = [(spec, False) for spec in self._builtin_specs]
-        return builtin + [(spec, True) for spec in self._user_specs.values()]
-
-    def preview(self, spec: BuildingSpec) -> ScenarioConfig:
-        return compose_scenario(spec, self.catalog)
+    def preview(self, workspace: Workspace, spec: BuildingSpec) -> ScenarioConfig:
+        return compose_scenario(spec, self.catalog(workspace))
 
     # ------------------------------------------------------------------
-    # Zmiany
+    # Urzadzenia
     # ------------------------------------------------------------------
-    def new_device_id(self, name: str) -> str:
-        return make_id(name, (device.id for device in self.catalog.devices()))
+    def new_device_id(self, workspace: Workspace, name: str, explicit: str | None = None) -> str:
+        return _new_id(name, explicit, workspace, workspace.device_slug_taken)
 
-    def new_building_id(self, name: str) -> str:
-        return make_id(name, self._all_building_ids())
+    def find_device(self, workspace: Workspace, slug: str) -> DeviceEntry:
+        entry = workspace.find_device(slug)
+        if entry is None or (
+            workspace.principal is not None
+            and not policy.can_read_device(workspace.principal, entry)
+        ):
+            raise policy.not_found("urzadzenie", slug)
+        return entry
 
-    def add_device(self, device: CatalogDevice) -> CatalogDevice:
-        if device.id in self.catalog:
+    def add_device(self, workspace: Workspace, device: CatalogDevice) -> DeviceEntry:
+        if workspace.device_slug_taken(device.id):
             raise CatalogConflictError(f"Urzadzenie o id {device.id!r} juz istnieje")
-        stored = device.model_copy(update={"built_in": False})
-        self.repository.save_device(
-            stored.id,
-            stored.category,
-            stored.name,
-            stored.model_dump_json(exclude={"built_in"}),
+        status = (
+            policy.status_for_new_device(workspace.principal)
+            if workspace.principal is not None
+            else DeviceStatus.APPROVED
         )
-        self.reload()
-        return self.catalog.get(stored.id)
+        return workspace.add_device(device.model_copy(update={"built_in": False}), status)
 
-    def delete_device(self, device_id: str) -> None:
-        device = self.catalog.get(device_id)
-        if device.built_in:
-            raise CatalogReadOnlyError(f"Urzadzenie {device_id!r} jest wbudowane")
-        users = sorted(spec.id for spec, _ in self.specs() if device_id in spec.devices.values())
+    def update_device(self, workspace: Workspace, slug: str, device: CatalogDevice) -> DeviceEntry:
+        """Zmiana parametrow; zmieniona wersja wymaga ponownego zgloszenia."""
+        entry = self.find_device(workspace, slug)
+        self._check_edit(workspace, entry)
+        if device.category != entry.device.category:
+            raise CatalogConflictError("Nie mozna zmienic kategorii urzadzenia")
+        status = DeviceStatus.APPROVED if entry.is_global else DeviceStatus.PRIVATE
+        return workspace.update_device(slug, device.model_copy(update={"id": slug}), status)
+
+    def delete_device(self, workspace: Workspace, slug: str) -> None:
+        entry = self.find_device(workspace, slug)
+        self._check_edit(workspace, entry)
+        users = workspace.device_usage(slug)
         if users:
             raise CatalogConflictError(
-                f"Urzadzenie {device_id!r} jest uzywane w budynkach: {', '.join(users)}"
+                f"Urzadzenie {slug!r} jest uzywane w budynkach: "
+                + ", ".join(sorted(self._visible_usage(workspace, users)))
             )
-        self.repository.delete_device(device_id)
-        self.reload()
+        if not workspace.delete_device(slug):
+            raise policy.not_found("urzadzenie", slug)
 
-    def add_building(self, spec: BuildingSpec) -> ScenarioConfig:
-        if spec.id in self._all_building_ids():
+    def submit_device(self, workspace: Workspace, slug: str) -> DeviceEntry:
+        entry = self.find_device(workspace, slug)
+        if workspace.principal is not None:
+            policy.check_submit(workspace.principal, entry)
+        return workspace.set_device_status(slug, DeviceStatus.PENDING)
+
+    def withdraw_device(self, workspace: Workspace, slug: str) -> DeviceEntry:
+        entry = self.find_device(workspace, slug)
+        if workspace.principal is not None:
+            policy.check_withdraw(workspace.principal, entry)
+        return workspace.set_device_status(slug, DeviceStatus.PRIVATE)
+
+    @staticmethod
+    def _check_edit(workspace: Workspace, entry: DeviceEntry) -> None:
+        if workspace.principal is not None:
+            policy.check_device_edit(workspace.principal, entry)
+
+    @staticmethod
+    def _visible_usage(workspace: Workspace, users: list[tuple[str, str | None]]) -> list[str]:
+        """Nazwy cudzych konfiguracji widzi tylko administrator; pozostali - liczbe."""
+        principal = workspace.principal
+        if principal is None or principal.is_admin:
+            return [slug for slug, _ in users]
+        own = [slug for slug, owner in users if owner == workspace.owner_key or owner is None]
+        foreign = len(users) - len(own)
+        return [*own, *([f"{foreign} konfiguracji innych uzytkownikow"] if foreign else [])]
+
+    # ------------------------------------------------------------------
+    # Konfiguracje (budynki)
+    # ------------------------------------------------------------------
+    def new_building_id(self, workspace: Workspace, name: str, explicit: str | None = None) -> str:
+        return _new_id(name, explicit, workspace, workspace.configuration_slug_taken)
+
+    def find_configuration(self, workspace: Workspace, slug: str) -> ConfigurationEntry:
+        entry = workspace.find_configuration(slug)
+        if entry is None or (
+            workspace.principal is not None
+            and not policy.can_read_configuration(workspace.principal, entry)
+        ):
+            raise policy.not_found("budynek", slug)
+        return entry
+
+    def add_building(self, workspace: Workspace, spec: BuildingSpec) -> ScenarioConfig:
+        if workspace.configuration_slug_taken(spec.id):
             raise CatalogConflictError(f"Budynek o id {spec.id!r} juz istnieje")
-        scenario = compose_scenario(spec, self.catalog)
-        self.repository.save_building(spec.id, spec.name, spec.model_dump_json())
-        self.reload()
+        scenario = compose_scenario(spec, self.catalog(workspace))
+        workspace.add_configuration(spec)
         return scenario
 
-    def delete_building(self, building_id: str) -> None:
-        if any(spec.id == building_id for spec in self._builtin_specs):
-            raise CatalogReadOnlyError(f"Budynek {building_id!r} jest wbudowany")
-        if not self.repository.delete_building(building_id):
-            raise CatalogNotFoundError(f"Nie ma budynku {building_id!r}")
-        self.reload()
+    def update_building(self, workspace: Workspace, spec: BuildingSpec) -> ScenarioConfig:
+        entry = self.find_configuration(workspace, spec.id)
+        if workspace.principal is not None:
+            policy.check_configuration_edit(workspace.principal, entry)
+        scenario = compose_scenario(spec, self.catalog(workspace))
+        workspace.update_configuration(spec)
+        return scenario
 
-    def _all_building_ids(self) -> set[str]:
-        stored = {record.id for record in self.repository.list_buildings()}
-        return stored | {spec.id for spec in self._builtin_specs}
+    def delete_building(self, workspace: Workspace, slug: str) -> None:
+        entry = self.find_configuration(workspace, slug)
+        if workspace.principal is not None:
+            policy.check_configuration_edit(workspace.principal, entry)
+        if not workspace.delete_configuration(slug):
+            raise policy.not_found("budynek", slug)

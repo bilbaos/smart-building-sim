@@ -359,11 +359,13 @@ class TestSimulationService:
         )
 
         report, result = service.run_batch(request)
-        stored = service.repository.get_run_report(report.run_id)
+        stored = service.system_workspace.run_report(report.run_id)
+        samples = service.system_workspace.run_samples(report.run_id)
 
+        assert stored is not None and samples is not None
         assert stored.run_id == report.run_id
         assert stored.cost.total_pln == pytest.approx(report.cost.total_pln)
-        assert len(service.repository.get_run_samples(report.run_id)) == len(result.samples)
+        assert len(samples) == len(result.samples)
 
     def test_comparison_is_persisted_with_both_runs(
         self, service: SimulationService, scenario: ScenarioConfig
@@ -377,8 +379,9 @@ class TestSimulationService:
         )
 
         comparison = service.compare(request)
-        stored = service.repository.get_comparison(comparison.comparison_id)
+        stored = service.system_workspace.comparison(comparison.comparison_id)
 
+        assert stored is not None
         assert stored.baseline.strategy == BASELINE
         assert stored.optimized.strategy == OPTIMIZED
         assert stored.savings.cost_saving_pln == pytest.approx(comparison.savings.cost_saving_pln)

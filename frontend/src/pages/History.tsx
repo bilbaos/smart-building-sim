@@ -5,6 +5,10 @@
  * kilku ziarnach daja rozklad wynikow, ktory dopiero razem jest wiarygodny. Dlatego
  * lista jest sortowalna po wskaznikach, a nie tylko po dacie, a kolumna komfortu
  * pozwala od razu odrzucic przebiegi, ktorych nie wolno uzyc we wnioskach.
+ *
+ * Backend zwraca wylacznie przebiegi zalogowanego konta (takze administratorowi -
+ * przebiegi wszystkich uzytkownikow sa w panelu administratora). Przy kazdym
+ * przebiegu widac wersje cennika, z ktora go policzono.
  */
 
 import { useMemo, useState } from 'react';
@@ -133,7 +137,10 @@ function ComparisonHistory() {
                   <td className="py-2 pr-3 text-slate-300">{formatDateTime(item.created_at)}</td>
                   <td className="py-2 pr-3 text-slate-300">
                     {item.scenario_id}
-                    <span className="ml-1 text-xs text-slate-500">{item.tariff_id}</span>
+                    <span className="ml-1 text-xs text-slate-500">
+                      {item.tariff_id}
+                      {item.tariff_version ? ` v${item.tariff_version}` : ''}
+                    </span>
                   </td>
                   <td className="py-2 pr-3 text-slate-400">
                     {formatNumber(item.days, 0)} dni, seed {item.seed}
@@ -162,9 +169,21 @@ function ComparisonHistory() {
                     </Badge>
                   </td>
                   <td className="py-2 text-right">
-                    <Link className="btn-ghost text-xs" to={`/comparison/${item.id}`}>
-                      Otworz
-                    </Link>
+                    <div className="flex justify-end gap-1">
+                      <Link className="btn-ghost text-xs" to={`/comparison/${item.id}`}>
+                        Otworz
+                      </Link>
+                      <a className="btn-ghost text-xs" href={api.comparisonExportUrl(item.id)} download>
+                        CSV
+                      </a>
+                      <a
+                        className="btn-ghost text-xs"
+                        href={api.comparisonExportUrl(item.id, 'json')}
+                        download
+                      >
+                        JSON
+                      </a>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -256,7 +275,13 @@ function RunHistory() {
                       {formatNumber(item.days, 0)} dni, seed {item.seed}
                     </span>
                   </td>
-                  <td className="py-2 pr-3 text-slate-400">{item.strategy}</td>
+                  <td className="py-2 pr-3 text-slate-400">
+                    {item.strategy}
+                    <span className="ml-1 text-xs text-slate-500">
+                      {item.tariff_id}
+                      {item.tariff_version ? ` v${item.tariff_version}` : ''}
+                    </span>
+                  </td>
                   <td className="py-2 pr-3 text-right font-mono text-slate-200">
                     {formatPln(item.total_cost_pln)}
                   </td>
@@ -287,6 +312,13 @@ function RunHistory() {
                       </Link>
                       <a className="btn-ghost text-xs" href={api.runExportUrl(item.id)} download>
                         CSV
+                      </a>
+                      <a
+                        className="btn-ghost text-xs"
+                        href={api.runExportUrl(item.id, 'json')}
+                        download
+                      >
+                        JSON
                       </a>
                       <button
                         type="button"

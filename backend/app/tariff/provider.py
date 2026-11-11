@@ -24,9 +24,15 @@ class TariffProvider:
         self,
         definition: TariffDefinition,
         holiday_calendar: HolidayCalendar | None = None,
+        *,
+        version_id: int | None = None,
+        version: int | None = None,
     ) -> None:
         self.definition = definition
         self.calendar: HolidayCalendar = holiday_calendar or PolishHolidayCalendar()
+        # Wersja cennika w bazie; None - definicja wczytana wprost z pliku.
+        self.version_id = version_id
+        self.version = version
 
     @classmethod
     def from_file(

@@ -3,9 +3,12 @@ fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
 pydantic-settings==2.7.0
-sqlmodel==0.0.22
+SQLAlchemy==2.0.52
+alembic==1.14.0
+argon2-cffi==23.1.0
 httpx==0.28.1
 PyYAML==6.0.2
 pandas==2.2.3
+PuLP==2.9.0
 holidays==0.63
 tzdata==2026.3

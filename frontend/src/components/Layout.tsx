@@ -1,21 +1,29 @@
 /** Wspolna rama aplikacji: nawigacja i kontener tresci. */
 
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
+import { navItems, sessionLabel } from '@/lib/access';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useSimulationStore } from '@/store/useSimulationStore';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Konfiguracja', end: true },
-  { to: '/dashboard', label: 'Podglad na zywo', end: false },
-  { to: '/comparison', label: 'Porownanie', end: false },
-  { to: '/history', label: 'Historia', end: false },
-  { to: '/buildings', label: 'Moje budynki', end: false },
-  { to: '/devices', label: 'Katalog urzadzen', end: false },
-];
-
 export function Layout() {
+  const navigate = useNavigate();
   const connected = useSimulationStore((state) => state.connected);
   const runId = useSimulationStore((state) => state.runId);
+  const resetRun = useSimulationStore((state) => state.reset);
+  const me = useAuthStore((state) => state.me);
+  const logout = useAuthStore((state) => state.logout);
+
+  const signOut = () => {
+    const question = 'Dane goscia (budynki, urzadzenia, przebiegi) przepadna. Zakonczyc sesje?';
+    if (me?.role === 'guest' && !window.confirm(question)) {
+      return;
+    }
+    resetRun();
+    navigate('/');
+    // Blad wylogowania (np. sesja juz wygasla) i tak konczy sesje w przegladarce.
+    logout().catch(() => undefined);
+  };
 
   return (
     <div className="min-h-screen bg-slate-950">
@@ -30,8 +38,8 @@ export function Layout() {
             </p>
           </div>
 
-          <nav className="flex gap-1" aria-label="Nawigacja glowna">
-            {NAV_ITEMS.map((item) => (
+          <nav className="flex flex-wrap gap-1" aria-label="Nawigacja glowna">
+            {navItems(me?.role ?? 'guest').map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -49,17 +57,27 @@ export function Layout() {
             ))}
           </nav>
 
-          {runId && (
-            <div className="ml-auto flex items-center gap-2 text-xs text-slate-400">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  connected ? 'bg-emerald-400' : 'bg-slate-600'
-                }`}
-                aria-hidden
-              />
-              {connected ? 'Telemetria polaczona' : 'Brak polaczenia'}
-            </div>
-          )}
+          <div className="ml-auto flex items-center gap-4 text-xs text-slate-400">
+            {runId && (
+              <span className="flex items-center gap-2">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    connected ? 'bg-emerald-400' : 'bg-slate-600'
+                  }`}
+                  aria-hidden
+                />
+                {connected ? 'Telemetria polaczona' : 'Brak polaczenia'}
+              </span>
+            )}
+            {me && (
+              <span className={me.role === 'guest' ? 'text-amber-300' : 'text-slate-300'}>
+                {sessionLabel(me)}
+              </span>
+            )}
+            <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={signOut}>
+              {me?.role === 'guest' ? 'Zakoncz sesje goscia' : 'Wyloguj'}
+            </button>
+          </div>
         </div>
       </header>
 

@@ -1,53 +1,80 @@
-"""Polaczenie z baza SQLite i tworzenie schematu."""
+"""Polaczenie z baza danych i sesje SQLAlchemy.
+
+Schemat tworza wylacznie migracje Alembic. ``init_database`` uruchamia je (oraz
+zasiewa dane domyslne) raz na proces - przy starcie aplikacji albo leniwie przy
+pierwszej sesji, zeby skrypty offline i testy dzialaly bez recznej inicjalizacji.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
+from typing import Any
 
-from sqlalchemy.engine import Engine
-from sqlmodel import Session, SQLModel, create_engine
+from sqlalchemy import event
+from sqlalchemy.engine import Engine, create_engine, make_url
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+
+
+def _sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
+    # SQLite domyslnie ignoruje klucze obce - bez tego nie dzialalyby kaskady.
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.close()
 
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
     settings = get_settings()
     settings.ensure_directories()
+    url = make_url(settings.database_url)
+    if url.get_backend_name() != "sqlite":
+        return create_engine(url, pool_pre_ping=True)
     # ``check_same_thread`` jest wymagane, bo FastAPI obsluguje zapytania w puli watkow.
-    return create_engine(
-        settings.database_url,
-        echo=False,
-        connect_args={"check_same_thread": False},
-    )
+    engine = create_engine(url, connect_args={"check_same_thread": False})
+    event.listen(engine, "connect", _sqlite_pragmas)
+    return engine
+
+
+@lru_cache(maxsize=1)
+def get_session_factory() -> sessionmaker[Session]:
+    # Obiekty zostaja czytelne po zatwierdzeniu transakcji - repozytoria zwracaja je dalej.
+    return sessionmaker(get_engine(), expire_on_commit=False)
 
 
 @lru_cache(maxsize=1)
 def init_database() -> None:
-    """Tworzy tabele, jesli jeszcze nie istnieja.
+    """Migracje do najnowszej rewizji i zasianie danych domyslnych (idempotentne)."""
+    settings = get_settings()
+    if not settings.auto_migrate:
+        return
+    from app.storage.migrations import upgrade_database
+    from app.storage.seed import seed_defaults
 
-    Wolane przy starcie aplikacji, ale takze leniwie przy pierwszym otwarciu sesji,
-    zeby skrypty offline i testy dzialaly bez recznej inicjalizacji.
-    """
-    # Import modeli jest konieczny, by trafily do metadanych SQLModel.
-    from app.storage import models  # noqa: F401
-
-    SQLModel.metadata.create_all(get_engine())
+    upgrade_database(settings.database_url)
+    with get_session_factory()() as session:
+        seed_defaults(session, settings)
+        session.commit()
 
 
 def reset_connections() -> None:
-    """Zapomina silnik i schemat. Uzywane w testach przy podmianie sciezki bazy."""
+    """Zapomina silnik i stan inicjalizacji. Uzywane w testach przy podmianie bazy."""
+    if get_engine.cache_info().currsize:
+        get_engine().dispose()
     get_engine.cache_clear()
+    get_session_factory.cache_clear()
     init_database.cache_clear()
 
 
 @contextmanager
 def session_scope() -> Iterator[Session]:
-    """Sesja bazodanowa z automatycznym zatwierdzeniem lub wycofaniem transakcji."""
+    """Sesja z automatycznym zatwierdzeniem albo wycofaniem transakcji."""
     init_database()
-    session = Session(get_engine())
+    session = get_session_factory()()
     try:
         yield session
         session.commit()

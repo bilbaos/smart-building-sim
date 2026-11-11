@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time as clock
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -21,11 +22,16 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.auth import policy
+from app.auth.principal import Principal
 from app.control.registry import BASELINE, OPTIMIZED, build_strategy
 from app.core.config import Settings, get_settings
 from app.metrics.comparison import ComparisonReport, build_comparison
 from app.metrics.report import RunReport, build_report
 from app.services.catalog_service import CatalogService
+from app.services.records import RunPayload
+from app.services.tariff_service import TariffService
+from app.services.workspace import DatabaseWorkspace, Workspace
 from app.simulation.devices.base import Command
 from app.simulation.environment.events import RequestPlan, generate_request_plan
 from app.simulation.environment.occupancy import OccupancyModel
@@ -39,8 +45,8 @@ from app.simulation.runner import (
     TickSample,
 )
 from app.simulation.scenario import ScenarioConfig
-from app.storage.repository import SimulationRepository
-from app.tariff.registry import DEFAULT_TARIFF_ID, TariffRegistry, get_tariff_registry
+from app.tariff.provider import TariffProvider
+from app.tariff.registry import DEFAULT_TARIFF_ID, TariffRegistry
 
 TickListener = Callable[[str, TickSample], Awaitable[None] | None]
 
@@ -148,12 +154,21 @@ class LiveRun:
     run_id: str
     runner: SimulationRunner
     request: SimulationRequest
+    #: Gdzie zapisac wynik i kto moze ogladac oraz sterowac przebiegiem.
+    workspace: Workspace
+    scenario: ScenarioConfig
+    tariff: TariffProvider
     status: LiveStatus = LiveStatus.RUNNING
     task: asyncio.Task[None] | None = None
     last_sample: TickSample | None = None
     report: RunReport | None = None
     error: str | None = None
     listeners: list[TickListener] = field(default_factory=list)
+    started: float = field(default_factory=clock.perf_counter)
+
+    @property
+    def owner_key(self) -> str:
+        return self.workspace.owner_key
 
     def progress(self) -> float:
         return round(self.runner.clock.progress, 4)
@@ -166,42 +181,45 @@ class SimulationService:
         self,
         settings: Settings | None = None,
         tariffs: TariffRegistry | None = None,
-        repository: SimulationRepository | None = None,
         catalog: CatalogService | None = None,
     ) -> None:
         self.settings = settings or get_settings()
-        self.tariffs = tariffs or get_tariff_registry()
-        self.repository = repository or SimulationRepository()
-        # Scenariusze sa skladane z budynkow wbudowanych i zapisanych przez uzytkownika.
-        self.catalog = catalog or CatalogService(self.settings)
+        # Domyslnie cenniki z bazy (najnowsze wersje); rejestr z plikow tez jest poprawny.
+        self.tariffs = tariffs or TariffService().registry
+        # Scenariusze to konfiguracje domyslne i wlasne wywolujacego.
+        self.catalog = catalog or CatalogService()
+        #: Przestrzen skryptow CLI i testow: konfiguracje domyslne, przebiegi systemowe.
+        self.system_workspace: Workspace = DatabaseWorkspace()
         self._live: dict[str, LiveRun] = {}
+
+    def _workspace(self, workspace: Workspace | None) -> Workspace:
+        return workspace if workspace is not None else self.system_workspace
 
     # ------------------------------------------------------------------
     # Scenariusze
     # ------------------------------------------------------------------
-    def reload_scenarios(self) -> None:
-        self.catalog.reload()
-
-    def scenarios(self) -> list[ScenarioConfig]:
-        scenarios = self.catalog.scenarios()
+    def scenarios(self, workspace: Workspace | None = None) -> list[ScenarioConfig]:
+        scenarios = self.catalog.scenarios(self._workspace(workspace))
         return [scenarios[key] for key in sorted(scenarios)]
 
-    def is_custom(self, scenario_id: str) -> bool:
-        return self.catalog.is_custom(scenario_id)
+    def is_custom(self, scenario_id: str, workspace: Workspace | None = None) -> bool:
+        return self.catalog.is_custom(self._workspace(workspace), scenario_id)
 
-    def scenario(self, scenario_id: str) -> ScenarioConfig:
-        scenarios = self.catalog.scenarios()
-        try:
-            return scenarios[scenario_id]
-        except KeyError as exc:
-            available = ", ".join(sorted(scenarios)) or "(brak)"
-            raise ScenarioNotFoundError(
-                f"Nie znaleziono scenariusza {scenario_id!r}. Dostepne: {available}"
-            ) from exc
+    def scenario(self, scenario_id: str, workspace: Workspace | None = None) -> ScenarioConfig:
+        scenario = self.catalog.scenario(self._workspace(workspace), scenario_id)
+        if scenario is None:
+            # Ten sam komunikat dla nieistniejacego i cudzego budynku.
+            raise ScenarioNotFoundError(f"Nie znaleziono scenariusza {scenario_id!r}")
+        return scenario
 
-    def scenario_for(self, request: ComfortBandOverride, scenario_id: str) -> ScenarioConfig:
+    def scenario_for(
+        self,
+        request: ComfortBandOverride,
+        scenario_id: str,
+        workspace: Workspace | None = None,
+    ) -> ScenarioConfig:
         """Scenariusz z pasmem komfortu wybranym w zadaniu (jesli podano)."""
-        scenario = self.scenario(scenario_id)
+        scenario = self.scenario(scenario_id, workspace)
         if request.comfort_min_c is None or request.comfort_max_c is None:
             return scenario
         building = scenario.building.with_comfort_band(request.comfort_min_c, request.comfort_max_c)
@@ -255,11 +273,12 @@ class SimulationService:
         config: SimulationConfig,
         shared: SharedInputs,
         run_id: str | None = None,
+        tariff: TariffProvider | None = None,
     ) -> SimulationRunner:
         return SimulationRunner(
             config=config,
             world=build_world(scenario),
-            tariff=self.tariffs.get(config.tariff_id),
+            tariff=tariff or self.tariffs.get(config.tariff_id),
             weather=shared.weather,
             occupancy=shared.occupancy,
             requests=shared.requests,
@@ -297,14 +316,20 @@ class SimulationService:
     # ------------------------------------------------------------------
     # Tryb wsadowy
     # ------------------------------------------------------------------
-    def run_batch(self, request: SimulationRequest) -> tuple[RunReport, SimulationResult]:
-        """Przelicza caly okres i zapisuje wynik w bazie."""
-        scenario = self.scenario_for(request, request.scenario_id)
+    def run_batch(
+        self, request: SimulationRequest, workspace: Workspace | None = None
+    ) -> tuple[RunReport, SimulationResult]:
+        """Przelicza caly okres i zapisuje wynik w przestrzeni wywolujacego."""
+        workspace = self._workspace(workspace)
+        scenario = self.scenario_for(request, request.scenario_id, workspace)
         start = request.start or self.default_start(request.days)
         config = self._config_from_request(request, scenario, start)
         # Tryb wsadowy niezaleznie od zadania - petla live ma osobne wejscie.
         config.mode = SimulationMode.BATCH
+        # Jeden dostawca cen na caly przebieg - nowa wersja cennika nie zmieni go w trakcie.
+        tariff = self.tariffs.get(config.tariff_id)
 
+        started = clock.perf_counter()
         shared = self.build_shared_inputs(
             scenario,
             config.start,
@@ -313,15 +338,26 @@ class SimulationService:
             request.allow_network,
             horizon_hours=config.horizon_hours,
         )
-        runner = self.build_runner(scenario=scenario, config=config, shared=shared)
+        runner = self.build_runner(scenario=scenario, config=config, shared=shared, tariff=tariff)
         result = runner.run_batch()
-        report = build_report(result, self.tariffs.get(config.tariff_id), label=request.label)
-        self._persist(report, result)
+        report = build_report(result, tariff, label=request.label)
+        self._persist(
+            workspace,
+            report,
+            result,
+            scenario=scenario,
+            parameters=self._parameters(request, start),
+            tariff=tariff,
+            duration_ms=(clock.perf_counter() - started) * 1000.0,
+        )
         return report, result
 
-    def compare(self, request: ComparisonRequest) -> ComparisonReport:
+    def compare(
+        self, request: ComparisonRequest, workspace: Workspace | None = None
+    ) -> ComparisonReport:
         """Uruchamia pare przebiegow na wspolnych danych wejsciowych."""
-        scenario = self.scenario_for(request, request.scenario_id)
+        workspace = self._workspace(workspace)
+        scenario = self.scenario_for(request, request.scenario_id, workspace)
         start = request.start or self.default_start(request.days)
 
         base_request = SimulationRequest(
@@ -346,6 +382,7 @@ class SimulationService:
         optimized_config.label = "Z optymalizacja"
 
         # Jedno zrodlo danych wejsciowych dla obu przebiegow - warunek uczciwosci.
+        shared_started = clock.perf_counter()
         shared = self.build_shared_inputs(
             scenario,
             baseline_config.start,
@@ -354,48 +391,94 @@ class SimulationService:
             request.allow_network,
             horizon_hours=request.horizon_hours,
         )
+        shared_ms = (clock.perf_counter() - shared_started) * 1000.0
 
         tariff = self.tariffs.get(request.tariff_id)
+        baseline_started = clock.perf_counter()
         baseline_result = self.build_runner(
-            scenario=scenario, config=baseline_config, shared=shared
+            scenario=scenario, config=baseline_config, shared=shared, tariff=tariff
         ).run_batch()
+        baseline_ms = (clock.perf_counter() - baseline_started) * 1000.0 + shared_ms
+        optimized_started = clock.perf_counter()
         optimized_result = self.build_runner(
-            scenario=scenario, config=optimized_config, shared=shared
+            scenario=scenario, config=optimized_config, shared=shared, tariff=tariff
         ).run_batch()
+        optimized_ms = (clock.perf_counter() - optimized_started) * 1000.0 + shared_ms
 
         baseline_report = build_report(baseline_result, tariff, label=baseline_config.label)
         optimized_report = build_report(optimized_result, tariff, label=optimized_config.label)
 
-        self._persist(baseline_report, baseline_result)
-        self._persist(optimized_report, optimized_result)
+        parameters = self._parameters(request, start)
+        for report, result, duration_ms in (
+            (baseline_report, baseline_result, baseline_ms),
+            (optimized_report, optimized_result, optimized_ms),
+        ):
+            self._persist(
+                workspace,
+                report,
+                result,
+                scenario=scenario,
+                parameters={**parameters, "strategy": result.config.strategy},
+                tariff=tariff,
+                duration_ms=duration_ms,
+            )
 
         comparison = build_comparison(baseline_report, optimized_report)
-        self.repository.save_comparison(
+        workspace.save_comparison(
             comparison,
             baseline_strategy=request.baseline_strategy,
             optimized_strategy=request.optimized_strategy,
         )
         return comparison
 
-    def _persist(self, report: RunReport, result: SimulationResult) -> None:
-        self.repository.save_run(
-            report,
-            samples=[sample.model_dump(mode="json") for sample in result.samples],
-            mode=result.config.mode.value,
-            step_minutes=result.config.step_minutes,
+    @staticmethod
+    def _parameters(request: BaseModel, start: datetime) -> dict[str, Any]:
+        """Parametry wejsciowe zadania z rozstrzygnietym poczatkiem okna."""
+        parameters: dict[str, Any] = request.model_dump(mode="json")
+        parameters["start"] = start.isoformat()
+        return parameters
+
+    def _persist(
+        self,
+        workspace: Workspace,
+        report: RunReport,
+        result: SimulationResult,
+        *,
+        scenario: ScenarioConfig,
+        parameters: dict[str, Any],
+        tariff: TariffProvider,
+        duration_ms: float | None,
+    ) -> None:
+        workspace.save_run(
+            RunPayload(
+                report=report,
+                samples=[sample.model_dump(mode="json") for sample in result.samples],
+                mode=result.config.mode.value,
+                step_minutes=result.config.step_minutes,
+                snapshot=scenario.model_dump(mode="json"),
+                parameters=parameters,
+                tariff_version_id=tariff.version_id,
+                tariff_version=tariff.version,
+                duration_ms=duration_ms,
+            )
         )
 
     # ------------------------------------------------------------------
     # Tryb na zywo
     # ------------------------------------------------------------------
     def start_live(
-        self, request: SimulationRequest, listener: TickListener | None = None
+        self,
+        request: SimulationRequest,
+        listener: TickListener | None = None,
+        workspace: Workspace | None = None,
     ) -> LiveRun:
         """Uruchamia przebieg w tle i zwraca jego uchwyt."""
-        scenario = self.scenario_for(request, request.scenario_id)
+        workspace = self._workspace(workspace)
+        scenario = self.scenario_for(request, request.scenario_id, workspace)
         start = request.start or self.default_start(request.days)
         config = self._config_from_request(request, scenario, start)
         config.mode = SimulationMode.LIVE
+        tariff = self.tariffs.get(config.tariff_id)
 
         shared = self.build_shared_inputs(
             scenario,
@@ -406,9 +489,18 @@ class SimulationService:
             horizon_hours=config.horizon_hours,
         )
         run_id = uuid.uuid4().hex
-        runner = self.build_runner(scenario=scenario, config=config, shared=shared, run_id=run_id)
+        runner = self.build_runner(
+            scenario=scenario, config=config, shared=shared, run_id=run_id, tariff=tariff
+        )
 
-        live = LiveRun(run_id=run_id, runner=runner, request=request)
+        live = LiveRun(
+            run_id=run_id,
+            runner=runner,
+            request=request,
+            workspace=workspace,
+            scenario=scenario,
+            tariff=tariff,
+        )
         if listener is not None:
             live.listeners.append(listener)
         self._live[run_id] = live
@@ -433,39 +525,72 @@ class SimulationService:
             live.error = str(exc)
             return
 
-        tariff = self.tariffs.get(live.runner.config.tariff_id)
-        live.report = build_report(result, tariff, label=live.request.label)
+        live.report = build_report(result, live.tariff, label=live.request.label)
         live.status = LiveStatus.STOPPED if live.runner.stop_requested else LiveStatus.FINISHED
-        self._persist(live.report, result)
+        self._persist(
+            live.workspace,
+            live.report,
+            result,
+            scenario=live.scenario,
+            parameters=self._parameters(live.request, live.runner.config.start),
+            tariff=live.tariff,
+            duration_ms=(clock.perf_counter() - live.started) * 1000.0,
+        )
 
-    def live_run(self, run_id: str) -> LiveRun:
-        try:
-            return self._live[run_id]
-        except KeyError as exc:
-            raise LiveRunNotFoundError(f"Nie znaleziono przebiegu {run_id!r}") from exc
+    def live_run(self, run_id: str, principal: Principal | None = None) -> LiveRun:
+        """Przebieg na zywo; cudzy wyglada jak nieistniejacy (``principal=None`` - bez filtra)."""
+        live = self._live.get(run_id)
+        if live is None or (
+            principal is not None and not policy.can_access_live(principal, live.owner_key)
+        ):
+            raise LiveRunNotFoundError(f"Nie znaleziono przebiegu {run_id!r}")
+        return live
 
-    def live_runs(self) -> list[LiveRun]:
-        return list(self._live.values())
+    def live_runs(self, principal: Principal | None = None) -> list[LiveRun]:
+        return [
+            live
+            for live in self._live.values()
+            if principal is None or policy.can_access_live(principal, live.owner_key)
+        ]
 
-    def stop_live(self, run_id: str) -> LiveRun:
-        live = self.live_run(run_id)
+    def stop_live(self, run_id: str, principal: Principal | None = None) -> LiveRun:
+        live = self.live_run(run_id, principal)
         live.runner.request_stop()
         return live
 
-    def set_speed(self, run_id: str, minutes_per_second: float) -> LiveRun:
-        live = self.live_run(run_id)
+    def set_speed(
+        self, run_id: str, minutes_per_second: float, principal: Principal | None = None
+    ) -> LiveRun:
+        live = self.live_run(run_id, principal)
         live.runner.config.speed_minutes_per_second = max(0.1, minutes_per_second)
         return live
 
     def send_command(
-        self, run_id: str, device_id: str, action: str, payload: dict[str, Any] | None = None
+        self,
+        run_id: str,
+        device_id: str,
+        action: str,
+        payload: dict[str, Any] | None = None,
+        principal: Principal | None = None,
     ) -> None:
         """Reczna komenda uzytkownika skierowana do urzadzenia w trwajacym przebiegu."""
-        live = self.live_run(run_id)
+        live = self.live_run(run_id, principal)
         world = live.runner.world
         if not world.has(device_id):
             raise KeyError(f"Nie znaleziono urzadzenia {device_id!r}")
         world.device(device_id).apply(Command(device_id, action, payload or {}))
+
+    async def discard_live_runs(self, owner_key: str) -> None:
+        """Przerywa przebiegi wlasciciela bez zapisu (wylogowanie goscia, usuniete konto)."""
+        for run_id, live in list(self._live.items()):
+            if live.owner_key != owner_key:
+                continue
+            live.runner.request_stop()
+            if live.task is not None and not live.task.done():
+                live.task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await live.task
+            self._live.pop(run_id, None)
 
     async def shutdown(self) -> None:
         """Zatrzymuje wszystkie przebiegi na zywo - wolane przy zamykaniu aplikacji."""

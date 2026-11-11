@@ -88,6 +88,28 @@ uv pip install -r requirements-dev.txt
 
 API: <http://localhost:8000/api>, dokumentacja OpenAPI: <http://localhost:8000/docs>.
 
+Przy starcie backend sam wykonuje migracje bazy (`backend/data/smart_building.db`) i
+wgrywa dane domyslne: 3 konfiguracje, katalog urzadzen i cenniki taryf. Pierwsze konto
+administratora powstaje ze zmiennych srodowiskowych (haslo: co najmniej 10 znakow z 3
+grup - male i wielkie litery, cyfry, znaki specjalne):
+
+```bash
+export SBS_ADMIN_LOGIN=admin
+export SBS_ADMIN_PASSWORD='Wlasne-Haslo-2026'
+python scripts/seed.py                         # migracje + dane domyslne + administrator
+python scripts/migrate_legacy.py --owner admin # jednorazowo: import starej data/simulations.db
+```
+
+W PowerShell zmienne ustawia sie przez `$env:SBS_ADMIN_LOGIN = "admin"`.
+
+### Role
+
+| Rola | Co moze |
+| --- | --- |
+| Gosc ("Kontynuuj jako gosc") | Pelna symulacja, porownania i eksport CSV/JSON. Wlasne urzadzenia i budynki zyja tylko w pamieci sesji - nic nie trafia do bazy, wylogowanie je usuwa. Bez historii i panelu administratora. |
+| Uzytkownik | Wlasne prywatne urzadzenia i budynki obok globalnych i 3 domyslnych; historia wlasnych przebiegow; zgloszenie urzadzenia do katalogu globalnego. Cudze dane sa niewidoczne takze przez API. |
+| Administrator | Urzadzenia dodane przez niego sa od razu globalne; zatwierdzanie i odrzucanie zgloszen, nowe wersje cennikow, usuwanie kont, wglad we wszystkie przebiegi. |
+
 ### Frontend
 
 ```bash
@@ -131,9 +153,10 @@ Budynki wbudowane (`backend/data/buildings/`):
 | `house_pv.yaml` | Dom 140 m2 jak wyzej, z instalacja PV 6 kWp i magazynem energii |
 
 Budynek jest opisany typem, metrazem, standardem izolacji, liczba domownikow i
-urzadzeniami z katalogu (`backend/data/catalog/devices.yaml`). Wlasne budynki i urzadzenia
-tworzy sie w interfejsie (strony "Moje budynki" i "Katalog urzadzen") - trafiaja do bazy i sa
-od razu dostepne w konfiguratorze. Sposob skladania budynku opisuje
+urzadzeniami z katalogu (`backend/data/catalog/devices.yaml`). Pliki YAML sa zrodlem danych
+poczatkowych - przy pierwszym starcie trafiaja do bazy jako konfiguracje domyslne i
+urzadzenia globalne. Wlasne budynki i urzadzenia tworzy sie w interfejsie (strony "Moje
+budynki" i "Katalog urzadzen") - sa prywatne dla autora i od razu dostepne w konfiguratorze. Sposob skladania budynku opisuje
 [docs/modele.md](docs/modele.md#kreator-budynku).
 
 Wszystkie budynki leza we Wroclawiu (51,108 N, 17,039 E, strefa `Europe/Warsaw`). Taryfe
@@ -153,8 +176,10 @@ taryfie. Cena odsprzedazy energii z PV (0,35 zl/kWh) jest stalym przyblizeniem n
 
 Wszystkie pliki taryf maja wspolny format: oplaty stale (`fixed_fees`), cenniki z cena
 energii i dystrybucji kazdej strefy (`price_sets`) oraz harmonogram godzin stref w
-miesiacach i rodzajach dni (`schedule`). Zmiana ceny to zmiana jednej liczby w pliku i
-ponowne uruchomienie backendu; opis pol w [docs/modele.md](docs/modele.md#format-definicji-taryfy).
+miesiacach i rodzajach dni (`schedule`); opis pol w
+[docs/modele.md](docs/modele.md#format-definicji-taryfy). Pliki sa wersja 1 cennika w bazie.
+Zmiane cen wprowadza administrator w panelu ("Cenniki") - powstaje nowa wersja, a zapisane
+przebiegi zachowuja wersje, z ktora je policzono.
 
 Te same dane wejsciowe w kazdej taryfie - zestawienie taryf z linii komend:
 
@@ -166,7 +191,7 @@ python scripts/run_comparison.py --tariff all --start 2026-01-12 --days 14 --off
 
 ```bash
 cd backend
-python -m pytest              # 344 testy
+python -m pytest              # 412 testow
 python -m ruff check .
 python -m mypy app scripts
 
@@ -193,25 +218,27 @@ npm run test:e2e              # scenariusze end-to-end (Playwright)
 backend/
   app/
     api/          endpointy REST i schematy odpowiedzi
+    auth/         hasla (Argon2id), sesja, polityka dostepu, limity prob logowania
     catalog/      katalog urzadzen z danych certyfikatow i skladanie budynku w scenariusz
     control/      strategie sterowania (baseline, regulowa) i narzedzia planowania
     core/         konfiguracja czytana ze zmiennych srodowiskowych SBS_*
     metrics/      raport przebiegu, porownanie, metryki komfortu, eksport CSV
-    services/     warstwa orkiestracji przebiegow wsadowych i na zywo
+    services/     orkiestracja przebiegow, konta, administracja, pamiec sesji goscia
     simulation/   silnik, urzadzenia, modele termiczne, otoczenie (pogoda, obecnosc)
-    storage/      historia przebiegow, urzadzenia i budynki uzytkownika w SQLite
+    storage/      modele SQLAlchemy, repozytorium, seed, import starej bazy
     tariff/       definicje taryf, kalendarz swiat, krzywe cen
     ws/           kanal telemetrii WebSocket
-  data/           katalog urzadzen, budynki, taryfy, baza SQLite, cache pogody
-  scripts/        narzedzia wiersza polecen
-  tests/          testy jednostkowe, integracyjne i API
+  data/           dane poczatkowe (katalog, budynki, taryfy), baza SQLite, cache pogody
+  migrations/     migracje Alembic - jedyne zrodlo schematu bazy
+  scripts/        narzedzia wiersza polecen (porownanie, seed, import starej bazy)
+  tests/          testy jednostkowe, integracyjne, API i kontroli dostepu
 frontend/
   src/
     api/          klient HTTP i typy odpowiadajace modelom backendu
     components/   kafelki urzadzen, rzut mieszkania, panel sterowania, wykresy
-    lib/          logika formularza urzadzenia i kreatora budynku
-    pages/        konfigurator, pulpit na zywo, porownanie, historia, budynki, katalog
-    store/        stan przebiegu na zywo (Zustand)
+    lib/          formularz urzadzenia, kreator budynku, uprawnienia rol, edytor cennika
+    pages/        logowanie, konfigurator, pulpit, porownanie, historia, budynki, katalog, panel administratora
+    store/        stan sesji i przebiegu na zywo (Zustand)
   tests/          testy jednostkowe (Vitest)
   e2e/            scenariusze Playwright
 ```

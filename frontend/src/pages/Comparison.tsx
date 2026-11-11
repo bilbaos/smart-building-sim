@@ -22,7 +22,9 @@ import {
 import { SavingsPanel } from '@/components/SavingsPanel';
 import { Card, EmptyState, ErrorBanner, Loader } from '@/components/ui';
 import { useResource } from '@/hooks/useAsync';
+import { canUseHistory } from '@/lib/access';
 import { formatDay, formatKw, formatPln, formatTemp } from '@/lib/format';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const METRICS: Array<{ id: ComparisonMetric; label: string; format: (value: number) => string }> = [
   { id: 'cost', label: 'Koszt narastajaco', format: formatPln },
@@ -34,7 +36,15 @@ export function Comparison() {
   const params = useParams<{ comparisonId?: string }>();
   const navigate = useNavigate();
 
-  const saved = useResource(() => api.listComparisons(50), []);
+  const role = useAuthStore((state) => state.me?.role ?? 'guest');
+  const sessionComparisons = useAuthStore((state) => state.sessionComparisons);
+  const withHistory = canUseHistory(role);
+
+  // Gosc nie ma historii w bazie - lista to porownania uruchomione w tej sesji.
+  const saved = useResource(
+    () => (withHistory ? api.listComparisons(50) : Promise.resolve(sessionComparisons)),
+    [withHistory, sessionComparisons.length],
+  );
   const selectedId = params.comparisonId ?? saved.data?.[0]?.id ?? '';
 
   const comparison = useResource<ComparisonReport | null>(
@@ -48,32 +58,38 @@ export function Comparison() {
   if (saved.error) {
     return <ErrorBanner message={saved.error} onRetry={saved.reload} />;
   }
-  if ((saved.data ?? []).length === 0) {
+  if ((saved.data ?? []).length === 0 && !params.comparisonId) {
     return (
       <EmptyState
-        title="Brak zapisanych porownan"
-        description="Uruchom porownanie w konfiguratorze - oba scenariusze zostana policzone na tych samych danych wejsciowych."
+        title={withHistory ? 'Brak zapisanych porownan' : 'Brak porownan w tej sesji'}
+        description={
+          withHistory
+            ? 'Uruchom porownanie w konfiguratorze - oba scenariusze zostana policzone na tych samych danych wejsciowych.'
+            : 'Gosc widzi tylko porownania uruchomione w biezacej sesji. Wyniki zachowasz, pobierajac je jako CSV lub JSON.'
+        }
       />
     );
   }
 
   return (
     <div className="space-y-6">
-      <Card title="Wybor porownania">
-        <select
-          className="field-input max-w-2xl"
-          value={selectedId}
-          onChange={(event) => navigate(`/comparison/${event.target.value}`)}
-        >
-          {(saved.data ?? []).map((item) => (
-            <option key={item.id} value={item.id}>
-              {formatDay(item.start)} - {item.scenario_id} / {item.tariff_id} - oszczednosc{' '}
-              {formatPln(item.cost_saving_pln)} ({item.cost_saving_percent.toFixed(1)}%)
-              {item.comparable ? '' : ' [wymaga komentarza]'}
-            </option>
-          ))}
-        </select>
-      </Card>
+      {(saved.data ?? []).length > 0 && (
+        <Card title="Wybor porownania">
+          <select
+            className="field-input max-w-2xl"
+            value={selectedId}
+            onChange={(event) => navigate(`/comparison/${event.target.value}`)}
+          >
+            {(saved.data ?? []).map((item) => (
+              <option key={item.id} value={item.id}>
+                {formatDay(item.start)} - {item.scenario_id} / {item.tariff_id} - oszczednosc{' '}
+                {formatPln(item.cost_saving_pln)} ({item.cost_saving_percent.toFixed(1)}%)
+                {item.comparable ? '' : ' [wymaga komentarza]'}
+              </option>
+            ))}
+          </select>
+        </Card>
+      )}
 
       {comparison.loading && <Loader label="Wczytywanie raportu porownawczego..." />}
       {comparison.error && <ErrorBanner message={comparison.error} onRetry={comparison.reload} />}
@@ -167,6 +183,13 @@ function ComparisonView({ comparison }: { comparison: ComparisonReport }) {
           >
             Zestawienie porownania (CSV)
           </a>
+          <a
+            className="btn-secondary"
+            href={api.comparisonExportUrl(comparison.comparison_id, 'json')}
+            download
+          >
+            Pelny raport (JSON)
+          </a>
           <a className="btn-ghost" href={api.runExportUrl(comparison.baseline.run_id)} download>
             Szereg czasowy - bez optymalizacji
           </a>
@@ -174,6 +197,10 @@ function ComparisonView({ comparison }: { comparison: ComparisonReport }) {
             Szereg czasowy - z optymalizacja
           </a>
         </div>
+        <p className="mt-2 text-xs text-slate-500">
+          Pliki CSV/JSON trafiaja na Twoj komputer - to jedyny sposob zachowania wynikow sesji
+          goscia.
+        </p>
       </Card>
     </div>
   );

@@ -4,19 +4,30 @@
  * Wszystkie adresy sa wzgledne - w trybie deweloperskim obsluguje je proxy Vite,
  * a w kontenerze serwer statyczny. Bledy HTTP sa zamieniane na ``ApiError`` z
  * czytelnym komunikatem, ktory interfejs moze pokazac uzytkownikowi wprost.
+ *
+ * Sesja zyje w ciasteczku httpOnly ustawianym przez backend - skrypt go nie widzi.
+ * Operacje zmieniajace stan wysylaja dodatkowo token CSRF z ``/api/auth/me``
+ * w naglowku ``X-CSRF-Token``; obca strona nie zna tokenu, wiec nie podrobi zadania.
  */
 
 import type {
+  AdminDeviceAction,
   BuildingDraft,
   BuildingPreview,
   BuildingView,
   CatalogDevice,
   CatalogDeviceCreate,
+  CatalogDeviceUpdate,
   CategoryDescription,
   ComparisonReport,
   ComparisonRequest,
   ComparisonSummary,
+  Credentials,
+  DeviceStatus,
+  ExportFormat,
   LiveRunView,
+  Me,
+  RunInputs,
   RunReport,
   RunSummary,
   ScenarioSummary,
@@ -24,11 +35,30 @@ import type {
   SimulationResponse,
   StrategyView,
   TariffCurve,
+  TariffDefinition,
   TariffSummary,
+  TariffVersionSummary,
   TickSample,
+  UserDeletionSummary,
+  UserSummary,
 } from './types';
 
 const API_PREFIX = '/api';
+export const CSRF_HEADER = 'X-CSRF-Token';
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+let csrfToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Token CSRF biezacej sesji; ``null`` po wylogowaniu. */
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+/** Wywolywane, gdy serwer odpowie 401 - sesja wygasla albo zostala uniewazniona. */
+export function onUnauthorized(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -41,13 +71,29 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  };
+  if (UNSAFE_METHODS.has(method)) {
+    // Zadania zakladajace sesje (logowanie, gosc) nie maja jeszcze tokenu - backend
+    // wymaga wtedy samej obecnosci naglowka, ktorego obca strona nie ustawi.
+    headers[CSRF_HEADER] = csrfToken ?? 'nowa-sesja';
+  }
   const response = await fetch(`${API_PREFIX}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
+    method,
+    headers,
+    credentials: 'same-origin',
   });
 
   if (!response.ok) {
-    throw new ApiError(await readError(response), response.status);
+    const message = await readError(response);
+    if (response.status === 401 && !path.startsWith('/auth/')) {
+      unauthorizedHandler?.();
+    }
+    throw new ApiError(message, response.status);
   }
   if (response.status === 204) {
     return undefined as T;
@@ -85,19 +131,39 @@ function post<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 }
 
+function put<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+function remove(path: string): Promise<void> {
+  return request<void>(path, { method: 'DELETE' });
+}
+
+const id = encodeURIComponent;
+
 export const api = {
+  me: () => request<Me>('/auth/me'),
+  login: (credentials: Credentials) => post<Me>('/auth/login', credentials),
+  register: (credentials: Credentials) => post<Me>('/auth/register', credentials),
+  continueAsGuest: () => post<Me>('/auth/guest', {}),
+  logout: () => post<void>('/auth/logout', {}),
+
   scenarios: () => request<ScenarioSummary[]>('/scenarios'),
   tariffs: () => request<TariffSummary[]>('/tariffs'),
   strategies: () => request<StrategyView[]>('/strategies'),
 
   tariffCurve: (tariffId: string, day?: string) =>
     request<TariffCurve>(`/tariffs/${tariffId}/curve${day ? `?day=${day}` : ''}`),
+  tariffDefinition: (tariffId: string) => request<TariffDefinition>(`/tariffs/${id(tariffId)}`),
+  tariffVersions: (tariffId: string) =>
+    request<TariffVersionSummary[]>(`/tariffs/${id(tariffId)}/versions`),
 
   createSimulation: (payload: SimulationRequest) =>
     post<SimulationResponse>('/simulations', payload),
 
   listRuns: (limit = 25) => request<RunSummary[]>(`/simulations?limit=${limit}`),
   runReport: (runId: string) => request<RunReport>(`/simulations/${runId}`),
+  runInputs: (runId: string) => request<RunInputs>(`/simulations/${runId}/inputs`),
   runStatus: (runId: string) => request<LiveRunView>(`/simulations/${runId}/status`),
   runTimeseries: (runId: string) => request<TickSample[]>(`/simulations/${runId}/timeseries`),
   liveRuns: () => request<LiveRunView[]>('/simulations/live'),
@@ -114,7 +180,7 @@ export const api = {
       payload,
     }),
 
-  deleteRun: (runId: string) => request<void>(`/simulations/${runId}`, { method: 'DELETE' }),
+  deleteRun: (runId: string) => remove(`/simulations/${runId}`),
 
   createComparison: (payload: ComparisonRequest) =>
     post<ComparisonReport>('/comparisons', payload),
@@ -127,18 +193,38 @@ export const api = {
   catalogDevices: () => request<CatalogDevice[]>('/catalog/devices'),
   createCatalogDevice: (payload: CatalogDeviceCreate) =>
     post<CatalogDevice>('/catalog/devices', payload),
-  deleteCatalogDevice: (deviceId: string) =>
-    request<void>(`/catalog/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }),
+  updateCatalogDevice: (deviceId: string, payload: CatalogDeviceUpdate) =>
+    put<CatalogDevice>(`/catalog/devices/${id(deviceId)}`, payload),
+  submitCatalogDevice: (deviceId: string) =>
+    post<CatalogDevice>(`/catalog/devices/${id(deviceId)}/submit`, {}),
+  withdrawCatalogDevice: (deviceId: string) =>
+    post<CatalogDevice>(`/catalog/devices/${id(deviceId)}/withdraw`, {}),
+  deleteCatalogDevice: (deviceId: string) => remove(`/catalog/devices/${id(deviceId)}`),
 
   buildings: () => request<BuildingView[]>('/buildings'),
   previewBuilding: (draft: BuildingDraft) => post<BuildingPreview>('/buildings/preview', draft),
   createBuilding: (draft: BuildingDraft) => post<ScenarioSummary>('/buildings', draft),
-  deleteBuilding: (buildingId: string) =>
-    request<void>(`/buildings/${encodeURIComponent(buildingId)}`, { method: 'DELETE' }),
+  updateBuilding: (buildingId: string, draft: BuildingDraft) =>
+    put<ScenarioSummary>(`/buildings/${id(buildingId)}`, draft),
+  deleteBuilding: (buildingId: string) => remove(`/buildings/${id(buildingId)}`),
 
-  runExportUrl: (runId: string) => `${API_PREFIX}/simulations/${runId}/export`,
-  comparisonExportUrl: (comparisonId: string) =>
-    `${API_PREFIX}/comparisons/${comparisonId}/export`,
+  adminDevices: (status?: DeviceStatus) =>
+    request<CatalogDevice[]>(`/admin/devices${status ? `?status=${status}` : ''}`),
+  reviewDevice: (deviceId: string, action: AdminDeviceAction, note = '') =>
+    post<CatalogDevice>(`/admin/devices/${id(deviceId)}/${action}`, { note }),
+  publishTariffVersion: (tariffId: string, definition: TariffDefinition, note: string) =>
+    post<TariffVersionSummary>(`/admin/tariffs/${id(tariffId)}/versions`, { definition, note }),
+  adminUsers: () => request<UserSummary[]>('/admin/users'),
+  deleteUser: (userId: number) =>
+    request<UserDeletionSummary>(`/admin/users/${userId}`, { method: 'DELETE' }),
+  adminRuns: (limit = 200) => request<RunSummary[]>(`/admin/runs?limit=${limit}`),
+  adminComparisons: (limit = 200) =>
+    request<ComparisonSummary[]>(`/admin/comparisons?limit=${limit}`),
+
+  runExportUrl: (runId: string, format: ExportFormat = 'csv') =>
+    `${API_PREFIX}/simulations/${runId}/export?format=${format}`,
+  comparisonExportUrl: (comparisonId: string, format: ExportFormat = 'csv') =>
+    `${API_PREFIX}/comparisons/${comparisonId}/export?format=${format}`,
 };
 
 /** Adres kanalu telemetrii dla przebiegu na zywo. */
