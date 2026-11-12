@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Interfejs symulatora energooszczednego inteligentnego budynku (taryfa TAURON G13s)",
+  "description": "Interfejs symulatora energooszczednego inteligentnego budynku (taryfy wielostrefowe)",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

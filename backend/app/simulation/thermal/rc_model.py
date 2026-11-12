@@ -84,10 +84,6 @@ class BuildingThermalModel:
         )
         return self.indoor_temp_c
 
-    def energy_to_reach(self, target_temp_c: float) -> float:
-        """Energia cieplna potrzebna do zmiany temperatury do zadanej wartosci (kWh)."""
-        return (target_temp_c - self.indoor_temp_c) * self.thermal_capacity_kwh_per_k
-
 
 def _clamp(value: float) -> float:
     return max(MIN_TEMPERATURE_C, min(MAX_TEMPERATURE_C, value))

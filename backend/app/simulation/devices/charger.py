@@ -12,7 +12,7 @@ dostarczaja te sama energie i porownanie kosztow pozostaje uczciwe.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from app.simulation.devices.base import (
@@ -259,10 +259,3 @@ class InterruptibleCharger(Device):
             "curtailed_kwh": round(self.curtailed_kwh, 3),
             "curtailed_minutes": round(self.curtailed_minutes, 1),
         }
-
-
-def latest_start(deadline: datetime, energy_kwh: float, config: ChargerConfig) -> datetime:
-    """Najpozniejszy moment rozpoczecia ladowania, ktory jeszcze pozwala zdazyc."""
-    effective_kw = max(config.max_power_kw * config.efficiency, 1e-9)
-    minutes = energy_kwh / effective_kw * 60.0
-    return deadline - timedelta(minutes=minutes + SAFETY_MARGIN_MINUTES)

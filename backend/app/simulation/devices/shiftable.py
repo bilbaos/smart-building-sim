@@ -52,7 +52,6 @@ class ShiftableAppliance(Device):
         self.completed_cycles = 0
         self.deadline_misses = 0
         self.total_late_minutes = 0.0
-        self.last_completed_at: datetime | None = None
         self._queue: list[ApplianceRequest] = []
         self._asap = False
         self._elapsed_minutes = 0.0
@@ -68,7 +67,6 @@ class ShiftableAppliance(Device):
         self.completed_cycles = 0
         self.deadline_misses = 0
         self.total_late_minutes = 0.0
-        self.last_completed_at = None
         self._queue = []
         self._asap = False
         self._elapsed_minutes = 0.0
@@ -187,7 +185,6 @@ class ShiftableAppliance(Device):
 
     def _complete(self, finished_at: datetime) -> None:
         self.completed_cycles += 1
-        self.last_completed_at = finished_at
         if self.current_deadline is not None and finished_at > self.current_deadline:
             self.deadline_misses += 1
             self.total_late_minutes += (finished_at - self.current_deadline).total_seconds() / 60.0
@@ -264,7 +261,3 @@ def _average_power(
         if overlap > 0.0:
             energy_kw_minutes += power_kw * overlap
     return energy_kw_minutes / span
-
-
-def profile_energy_kwh(phases: list[PhaseConfig]) -> float:
-    return sum(phase.power_kw * phase.minutes / 60.0 for phase in phases)

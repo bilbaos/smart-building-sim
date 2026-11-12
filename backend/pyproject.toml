@@ -1,7 +1,7 @@
 [project]
 name = "smart-building-sim-backend"
 version = "0.1.0"
-description = "Backend symulatora energooszczednego inteligentnego budynku (taryfa TAURON G13s)"
+description = "Backend symulatora energooszczednego inteligentnego budynku (taryfy wielostrefowe)"
 requires-python = ">=3.12"
 readme = "../README.md"
 
@@ -15,8 +15,6 @@ include = ["app*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
 filterwarnings = ["ignore::DeprecationWarning"]
 addopts = "-q"
 

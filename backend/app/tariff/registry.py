@@ -9,7 +9,6 @@ from pathlib import Path
 
 from app.core.config import get_settings
 from app.tariff.calendar import HolidayCalendar, PolishHolidayCalendar
-from app.tariff.models import TariffDefinition
 from app.tariff.provider import TariffProvider
 
 #: Taryfa domyslna - TAURON G13s "Tanie Godziny", punkt odniesienia porownan.
@@ -85,9 +84,6 @@ class TariffRegistry:
     def providers(self) -> list[TariffProvider]:
         providers = self._providers
         return [providers[key] for key in sorted(providers)]
-
-    def definitions(self) -> list[TariffDefinition]:
-        return [provider.definition for provider in self.providers()]
 
     def __len__(self) -> int:
         return len(self._providers)

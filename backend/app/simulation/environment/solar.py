@@ -141,21 +141,13 @@ def irradiance(elevation_deg: float, cloud_cover: float) -> Irradiance:
     return Irradiance(ghi=max(ghi, 0.0), dni=max(dni, 0.0), dhi=max(dhi, 0.0))
 
 
-def cloud_cover_from_ghi(measured_ghi: float, elevation_deg: float) -> float | None:
-    """Odwrotnosc modelu tlumienia - pozwala zamienic zmierzone GHI na efektywne zachmurzenie.
-
-    Dzieki temu dane pomiarowe i model syntetyczny trafiaja do symulacji ta sama
-    sciezka i zawsze sa ze soba spojne. Zwraca ``None``, gdy Slonce jest zbyt
-    nisko, by odwrocenie bylo wiarygodne.
-    """
-    return cloud_cover_from_ratio(measured_ghi, clear_sky_ghi(elevation_deg))
-
-
 def cloud_cover_from_ratio(measured_ghi: float, clear_sky_ghi_w_m2: float) -> float | None:
     """Efektywne zachmurzenie z ilorazu zmierzonego i bezchmurnego GHI.
 
-    Wariant dla wartosci usrednionych: srednia godzinowa pomiaru musi byc porownana ze
-    srednia bezchmurna z tej samej godziny, a nie z wartoscia w jednej chwili.
+    Odwrotnosc modelu tlumienia: dane pomiarowe i model syntetyczny trafiaja do
+    symulacji ta sama sciezka. Srednia godzinowa pomiaru musi byc porownana ze srednia
+    bezchmurna z tej samej godziny. Zwraca ``None``, gdy Slonce jest zbyt nisko, by
+    odwrocenie bylo wiarygodne.
     """
     reference = clear_sky_ghi_w_m2
     if reference < 20.0:

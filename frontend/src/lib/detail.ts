@@ -23,11 +23,6 @@ export const detailNumber = (detail: Record<string, unknown>, key: string): numb
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 };
 
-export const detailBoolean = (detail: Record<string, unknown>, key: string): boolean | null => {
-  const value = detail[key];
-  return typeof value === 'boolean' ? value : null;
-};
-
 export const detailText = (detail: Record<string, unknown>, key: string): string | null => {
   const value = detail[key];
   return typeof value === 'string' && value.length > 0 ? value : null;

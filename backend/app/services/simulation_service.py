@@ -61,7 +61,6 @@ class LiveRunNotFoundError(KeyError):
 
 class LiveStatus(StrEnum):
     RUNNING = "running"
-    PAUSED = "paused"
     FINISHED = "finished"
     STOPPED = "stopped"
     ERROR = "error"

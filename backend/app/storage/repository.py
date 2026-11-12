@@ -234,10 +234,6 @@ class SessionRepository:
         with session_scope() as session:
             session.execute(delete(UserSession).where(UserSession.id == session_id))
 
-    def delete_for_user(self, user_id: int) -> None:
-        with session_scope() as session:
-            session.execute(delete(UserSession).where(UserSession.user_id == user_id))
-
     def purge_expired(self) -> int:
         with session_scope() as session:
             result = session.execute(delete(UserSession).where(UserSession.expires_at <= now()))
@@ -619,10 +615,6 @@ class TariffRepository:
             row = session.execute(_versions_query().where(TariffVersion.id == version_id)).first()
             return None if row is None else _version_view(row[0], row[1])
 
-    def tariff_exists(self, tariff_id: str) -> bool:
-        with session_scope() as session:
-            return session.get(Tariff, tariff_id) is not None
-
     def add_version(
         self,
         tariff_id: str,
@@ -855,13 +847,6 @@ class RunRepository:
                 .limit(limit)
             ).all()
             return [_run_entry(row, version, login) for row, version, login in rows]
-
-    def get_run(self, run_id: str, scope: OwnerScope) -> RunEntry | None:
-        with session_scope() as session:
-            row = session.execute(
-                _runs_query().where(Run.id == run_id, _owner_clause(Run.owner_id, scope))
-            ).first()
-            return None if row is None else _run_entry(row[0], row[1], row[2])
 
     def get_run_report(self, run_id: str, scope: OwnerScope) -> RunReport | None:
         with session_scope() as session:

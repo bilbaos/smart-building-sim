@@ -190,7 +190,6 @@ export function Config() {
                   {tariffs.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
-                      {item.id === DEFAULT_TARIFF_ID ? '' : ''}
                     </option>
                   ))}
                 </select>

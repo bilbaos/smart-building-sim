@@ -99,18 +99,6 @@ class WaterTankModel:
         """Straty postojowe calego zasobnika do pomieszczenia."""
         return self.standing_loss_w_per_k * (self.mean_temp_c - ambient_temp_c) / 1000.0
 
-    def draw_energy_kwh(self, liters: float) -> float:
-        """Energia oddana z zasobnika przy poborze ``liters`` wody z warstwy gornej."""
-        return (
-            max(0.0, liters)
-            * WATER_HEAT_CAPACITY_KWH_PER_L_K
-            * (self.tap_temp_c - self.cold_inlet_temp_c)
-        )
-
-    def energy_to_reach(self, target_temp_c: float) -> float:
-        """Energia potrzebna do podniesienia calego zasobnika do zadanej temperatury."""
-        return (target_temp_c - self.mean_temp_c) * self.heat_capacity_kwh_per_k
-
     def step(
         self,
         *,

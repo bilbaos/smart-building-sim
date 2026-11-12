@@ -22,7 +22,7 @@ poziom testow pilnuje innej wlasciwosci wyniku.
 | Kontrola dostepu: izolacja danych uzytkownikow, zatwierdzanie urzadzen, wersje cennikow, usuwanie kont | `backend/tests/test_access.py` | 25 |
 | Baza danych: migracje, klucze obce i ograniczenia, seed, import starej bazy, kodek szeregu czasowego, kopiowanie na inny serwer | `backend/tests/test_storage.py` | 17 |
 | **Backend razem** | | **415** |
-| Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 11 |
+| Formatowanie wartosci w interfejsie | `frontend/tests/format.test.ts` | 10 |
 | Formularz urzadzenia: wartosci poczatkowe, zakresy, przecinek dziesietny, zbudowanie zadania, edycja zapisanego | `frontend/tests/catalogForm.test.ts` | 10 |
 | Menu i akcje wedlug roli, statusy urzadzen | `frontend/tests/access.test.ts` | 8 |
 | Edytor cennika: wczytanie definicji, walidacja cen, lista zmian | `frontend/tests/tariffEditor.test.ts` | 4 |

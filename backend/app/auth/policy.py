@@ -71,11 +71,6 @@ def can_read_device(principal: Principal, entry: DeviceEntry) -> bool:
     return entry.is_global or owns(principal, entry.owner_key) or principal.is_admin
 
 
-def can_use_device(principal: Principal, entry: DeviceEntry) -> bool:
-    """Czy urzadzenie moze trafic do konfiguracji wywolujacego."""
-    return entry.is_global or owns(principal, entry.owner_key)
-
-
 def check_device_edit(principal: Principal, entry: DeviceEntry) -> None:
     """Edycja i usuniecie: wlasne niezatwierdzone; globalne - tylko administrator."""
     if not can_read_device(principal, entry):

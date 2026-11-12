@@ -1,15 +1,12 @@
 """Opis scenariusza: budynek, gospodarstwo domowe, urzadzenia i reguly zdarzen.
 
-Scenariusz jest w pelni deklaratywny i wczytywany z pliku YAML, dzieki czemu
-te same dane wejsciowe mozna podac obu przebiegom (bazowemu i zoptymalizowanemu).
+Scenariusz jest w pelni deklaratywny (sklada go ``app.catalog.composer`` z opisu
+budynku), dzieki czemu te same dane wejsciowe mozna podac obu przebiegom (bazowemu
+i zoptymalizowanemu).
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
-
-import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -463,18 +460,3 @@ class ScenarioConfig(BaseModel):
             if item.id == device_id:
                 return item
         raise KeyError(f"Brak odbiornika ladowania {device_id!r}")
-
-
-def load_scenario(path: Path | str) -> ScenarioConfig:
-    raw: Any = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    return ScenarioConfig.model_validate(raw)
-
-
-def load_scenarios(directory: Path | str) -> dict[str, ScenarioConfig]:
-    folder = Path(directory)
-    scenarios: dict[str, ScenarioConfig] = {}
-    if folder.is_dir():
-        for path in sorted(folder.glob("*.yaml")):
-            scenario = load_scenario(path)
-            scenarios[scenario.id] = scenario
-    return scenarios

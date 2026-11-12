@@ -47,10 +47,6 @@ class ControlContext:
         return self.step_minutes / 60.0
 
     @property
-    def minutes_into_hour(self) -> int:
-        return self.now.minute
-
-    @property
     def is_hour_boundary(self) -> bool:
         """Naturalny moment na przeliczenie planu w schemacie rolling horizon."""
         return self.now.minute == 0

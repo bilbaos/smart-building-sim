@@ -73,12 +73,6 @@ export function formatDuration(minutes: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-/** Data w formacie wymaganym przez pole ``<input type="date">``. */
-export function toDateInput(value: Date): string {
-  const offset = value.getTimezoneOffset() * 60_000;
-  return new Date(value.getTime() - offset).toISOString().slice(0, 10);
-}
-
 /** Znak roznicy uzywany przy prezentacji oszczednosci. */
 export const signed = (value: number, digits = 2): string =>
   `${value > 0 ? '+' : ''}${formatNumber(value, digits)}`;

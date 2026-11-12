@@ -32,7 +32,6 @@ import { useSimulationStore } from '@/store/useSimulationStore';
 
 const STATUS_LABELS: Record<string, string> = {
   running: 'Trwa',
-  paused: 'Wstrzymany',
   finished: 'Zakonczony',
   stopped: 'Zatrzymany',
   error: 'Blad',

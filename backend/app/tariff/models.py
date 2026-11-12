@@ -328,11 +328,6 @@ class PriceCurve(BaseModel):
     def point_at(self, moment: datetime) -> PricePoint:
         return self.points[self.index_of(moment)]
 
-    def price_at_minute(self, offset_minutes: int) -> PricePoint:
-        """Cena dla minuty liczonej od poczatku krzywej."""
-        index = max(0, min(offset_minutes // 60, len(self.points) - 1))
-        return self.points[index]
-
     def percentile(self, quantile: float) -> float:
         """Percentyl cen calkowitych (interpolacja liniowa, bez zaleznosci od numpy)."""
         if not self.points:
@@ -345,12 +340,3 @@ class PriceCurve(BaseModel):
         upper = min(lower + 1, len(values) - 1)
         weight = position - lower
         return values[lower] * (1.0 - weight) + values[upper] * weight
-
-    def cheapest_hours(self, count: int) -> list[int]:
-        """Indeksy ``count`` najtanszych godzin, posortowane chronologicznie."""
-        ordered = sorted(range(len(self.points)), key=lambda i: (self.points[i].total, i))
-        return sorted(ordered[: max(0, count)])
-
-    def slice_from(self, moment: datetime, hours: int) -> PriceCurve:
-        start_index = self.index_of(moment)
-        return PriceCurve(points=self.points[start_index : start_index + hours])

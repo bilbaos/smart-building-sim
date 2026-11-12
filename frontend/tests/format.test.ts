@@ -17,7 +17,6 @@ import {
   formatPrice,
   formatShare,
   signed,
-  toDateInput,
 } from '@/lib/format';
 
 /** Zostawia same cyfry i separatory, sprowadzajac znak minus do postaci ASCII. */
@@ -72,12 +71,5 @@ describe('czas trwania', () => {
 
   it('pomija zerowe minuty', () => {
     expect(formatDuration(180)).toBe('3 h');
-  });
-});
-
-describe('data dla pola formularza', () => {
-  it('zwraca date lokalna, a nie przesunieta o strefe', () => {
-    const value = new Date(2025, 0, 12, 23, 30);
-    expect(toDateInput(value)).toBe('2025-01-12');
   });
 });

@@ -101,7 +101,6 @@ class ComfortAccumulator:
         self.below_minutes = 0.0
         self.above_minutes = 0.0
         self.max_deviation_k = 0.0
-        self.minutes_counted = 0.0
         self._running_mean_outdoor_c: float | None = None
 
     @property
@@ -119,7 +118,6 @@ class ComfortAccumulator:
         self.below_minutes = 0.0
         self.above_minutes = 0.0
         self.max_deviation_k = 0.0
-        self.minutes_counted = 0.0
         self._running_mean_outdoor_c = None
 
     def update(self, indoor_temp_c: float, outdoor_running_mean_c: float, minutes: float) -> None:
@@ -129,7 +127,6 @@ class ComfortAccumulator:
         urzadzenia HVAC i metryka komfortu korzystaja z tego samego sygnalu sezonu.
         """
         self._running_mean_outdoor_c = outdoor_running_mean_c
-        self.minutes_counted += minutes
         upper = self.comfort_max_c
 
         if indoor_temp_c < self.comfort_min_c:

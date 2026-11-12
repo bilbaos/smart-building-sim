@@ -45,9 +45,6 @@ class Workspace(Protocol):
     @property
     def owner_key(self) -> str: ...
 
-    @property
-    def persistent(self) -> bool: ...
-
     # Urzadzenia
     def own_devices(self) -> list[DeviceEntry]: ...
     def find_device(self, slug: str) -> DeviceEntry | None: ...
@@ -73,7 +70,6 @@ class Workspace(Protocol):
     def save_comparison(
         self, comparison: ComparisonReport, baseline_strategy: str, optimized_strategy: str
     ) -> None: ...
-    def run_entry(self, run_id: str) -> RunEntry | None: ...
     def run_report(self, run_id: str) -> RunReport | None: ...
     def run_samples(self, run_id: str) -> list[dict[str, Any]] | None: ...
     def run_inputs(self, run_id: str) -> RunInputs | None: ...
@@ -85,8 +81,6 @@ class Workspace(Protocol):
 
 class DatabaseWorkspace:
     """Zasoby konta w bazie; ``principal=None`` - przebiegi systemowe skryptow CLI."""
-
-    persistent = True
 
     def __init__(
         self,
@@ -179,9 +173,6 @@ class DatabaseWorkspace:
     ) -> None:
         self.runs.save_comparison(comparison, baseline_strategy, optimized_strategy, self.user_id)
 
-    def run_entry(self, run_id: str) -> RunEntry | None:
-        return self.runs.get_run(run_id, self._read_scope())
-
     def run_report(self, run_id: str) -> RunReport | None:
         return self.runs.get_run_report(run_id, self._read_scope())
 
@@ -208,8 +199,6 @@ class DatabaseWorkspace:
 
 class GuestWorkspace:
     """Dane goscia w pamieci sesji; baza jest uzywana wylacznie do odczytu."""
-
-    persistent = False
 
     def __init__(
         self,
@@ -362,10 +351,6 @@ class GuestWorkspace:
     def _run(self, run_id: str) -> GuestRun | None:
         with self.session.lock:
             return self.session.runs.get(run_id)
-
-    def run_entry(self, run_id: str) -> RunEntry | None:
-        run = self._run(run_id)
-        return None if run is None else run.entry
 
     def run_report(self, run_id: str) -> RunReport | None:
         run = self._run(run_id)

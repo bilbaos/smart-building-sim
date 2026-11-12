@@ -13,7 +13,7 @@ import logging
 import re
 import secrets
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 from app.auth import policy
 from app.auth.errors import AccessDeniedError
@@ -45,17 +45,6 @@ def slugify(name: str, max_length: int = ID_MAX_LENGTH - 4) -> str:
     ascii_name = normalized.encode("ascii", "ignore").decode()
     base = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")[:max_length]
     return base.strip("-") or "element"
-
-
-def make_id(name: str, taken: Iterable[str]) -> str:
-    """Id z nazwy (male litery ASCII, cyfry, myslniki), unikalne wzgledem ``taken``."""
-    base = slugify(name)
-    used = set(taken)
-    candidate, suffix = base, 2
-    while candidate in used:
-        candidate = f"{base}-{suffix}"
-        suffix += 1
-    return candidate
 
 
 def _new_id(

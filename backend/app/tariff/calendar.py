@@ -97,16 +97,6 @@ class PolishHolidayCalendar:
         return day in self.holidays_for_year(day.year)
 
 
-class FixedHolidayCalendar:
-    """Kalendarz o jawnie podanym zbiorze dat - uzywany w testach jednostkowych."""
-
-    def __init__(self, days: set[date] | None = None) -> None:
-        self._days = set(days or set())
-
-    def is_holiday(self, day: date) -> bool:
-        return day in self._days
-
-
 def day_type_for(day: date, calendar: HolidayCalendar) -> DayType:
     """Sobota, niedziela i swieto ustawowe to dzien wolny, pozostale to dni robocze."""
     if day.weekday() in (SATURDAY, SUNDAY) or calendar.is_holiday(day):

@@ -39,7 +39,7 @@ from app.catalog.models import (
     describe_categories,
     parse_device,
 )
-from app.services.catalog_service import make_id
+from app.services.catalog_service import slugify
 from app.simulation.scenario import ScenarioConfig
 
 API = "/api"
@@ -216,9 +216,9 @@ class TestCategories:
                 {"category": "refrigerator", "id": "zla", "name": "Zla", "annual_energy_kwh": -1}
             )
 
-    def test_make_id_is_ascii_and_unique(self) -> None:
-        assert make_id("Pompa ciepła Żółta 9 kW", []) == "pompa-ciepla-zolta-9-kw"
-        assert make_id("Dom", ["dom"]) == "dom-2"
+    def test_slugify_gives_ascii_id(self) -> None:
+        assert slugify("Pompa ciepła Żółta 9 kW") == "pompa-ciepla-zolta-9-kw"
+        assert slugify("!!!") == "element"
 
 
 # ----------------------------------------------------------------------

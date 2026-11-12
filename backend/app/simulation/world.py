@@ -6,7 +6,6 @@ from collections.abc import Iterable
 
 from app.simulation.devices.base import (
     Device,
-    DeviceCategory,
     DeviceSnapshot,
     ThermalBus,
 )
@@ -55,9 +54,6 @@ class WorldState:
     def all_devices(self) -> list[Device]:
         return list(self._devices.values())
 
-    def enabled_devices(self) -> list[Device]:
-        return [device for device in self._devices.values() if device.enabled]
-
     def primary_devices(self) -> list[Device]:
         """Urzadzenia krokowane w pierwszej fazie (wszystkie poza magazynem energii)."""
         return [device for device in self._devices.values() if not device.steps_last]
@@ -69,9 +65,6 @@ class WorldState:
     def curtailable_devices(self) -> list[Device]:
         """Odbiorniki, ktore uklad zarzadzania moca moze ograniczyc w biezacym kroku."""
         return [device for device in self._devices.values() if device.curtailable]
-
-    def by_category(self, category: DeviceCategory) -> list[Device]:
-        return [device for device in self._devices.values() if device.category is category]
 
     @property
     def indoor_temp_c(self) -> float:

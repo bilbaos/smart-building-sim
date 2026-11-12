@@ -210,14 +210,6 @@ class WeatherSeries:
                 return layer
         return self
 
-    def mean_temperature(self, start: datetime, end: datetime) -> float:
-        selected = [
-            record.temperature_c for record in self.records if start <= record.timestamp < end
-        ]
-        if not selected:
-            return self.sample(start).temperature_c
-        return sum(selected) / len(selected)
-
 
 def _regular_hourly(records: list[WeatherRecord]) -> list[WeatherRecord]:
     """Rekordy na regularnej siatce godzinowej - pierwszy z duplikatow, luki interpolowane."""

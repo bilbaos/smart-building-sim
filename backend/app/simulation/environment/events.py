@@ -26,10 +26,6 @@ class ApplianceRequest:
     deadline: datetime
     label: str
 
-    @property
-    def flexibility_minutes(self) -> int:
-        return int((self.deadline - self.requested_at).total_seconds() // 60)
-
 
 @dataclass(frozen=True)
 class ChargeRequest:
@@ -40,10 +36,6 @@ class ChargeRequest:
     deadline: datetime
     energy_kwh: float
     label: str
-
-    @property
-    def flexibility_minutes(self) -> int:
-        return int((self.deadline - self.plugged_in_at).total_seconds() // 60)
 
 
 class RequestPlan:
@@ -75,9 +67,6 @@ class RequestPlan:
 
     def __len__(self) -> int:
         return len(self.appliances) + len(self.charges)
-
-    def total_requested_energy_kwh(self) -> float:
-        return sum(charge.energy_kwh for charge in self.charges)
 
 
 def _truncate_to_minute(moment: datetime) -> datetime:

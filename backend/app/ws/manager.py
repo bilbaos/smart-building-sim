@@ -32,9 +32,6 @@ class ConnectionManager:
             if not self._connections[run_id]:
                 self._connections.pop(run_id, None)
 
-    def connection_count(self, run_id: str) -> int:
-        return len(self._connections.get(run_id, ()))
-
     async def broadcast(self, run_id: str, message: dict[str, Any]) -> None:
         """Wysyla ramke do wszystkich odbiorcow danego przebiegu."""
         targets = list(self._connections.get(run_id, ()))
