@@ -7,14 +7,15 @@
  * i okres daja te same dane wejsciowe w kazdej taryfie). Uruchomic mozna dwie rzeczy:
  * pojedynczy przebieg (wsadowy albo na zywo) oraz porownanie pary scenariuszy na
  * wspolnych danych wejsciowych - to drugie jest wlasciwym eksperymentem pracy, dlatego
- * jest domyslnie wyroznione.
+ * jest domyslnie wyroznione. Wybor najlepszej taryfy powtarza to porownanie w kazdej
+ * taryfie i otwiera ich ranking.
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { api } from '@/api/client';
-import type { SimulationMode } from '@/api/types';
+import type { ComparisonReport, SimulationMode } from '@/api/types';
 import { PriceChart } from '@/components/charts/PriceChart';
 import { Badge, Card, ErrorBanner, Loader, MetricCard } from '@/components/ui';
 import { useAction, useResource } from '@/hooks/useAsync';
@@ -27,6 +28,7 @@ import {
   resolveComfortBand,
 } from '@/lib/comfortBand';
 import { formatKw, formatNumber, formatPln, formatPrice, formatTemp } from '@/lib/format';
+import { rankingQuery, rankTariffs } from '@/lib/tariffRanking';
 import { tariffZoneNames } from '@/lib/zones';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useSimulationStore } from '@/store/useSimulationStore';
@@ -127,8 +129,27 @@ export function Config() {
     }),
   );
 
+  const [rankingProgress, setRankingProgress] = useState(0);
+  const ranking = useAction(async () => {
+    const reports: ComparisonReport[] = [];
+    for (const [index, item] of tariffs.entries()) {
+      setRankingProgress(index + 1);
+      reports.push(
+        await api.createComparison({
+          scenario_id: scenarioId,
+          tariff_id: item.id,
+          start: startDay ? `${startDay}T00:00:00` : null,
+          days,
+          seed,
+          ...comfort.override,
+        }),
+      );
+    }
+    return reports;
+  });
+
   const ready = Boolean(scenarioId && tariffId && strategy) && comfort.error === null;
-  const busy = simulation.pending || comparison.pending;
+  const busy = simulation.pending || comparison.pending || ranking.pending;
 
   const runSimulation = async () => {
     const response = await simulation.run();
@@ -148,6 +169,16 @@ export function Config() {
     if (report) {
       rememberComparison(report);
       navigate(`/comparison/${report.comparison_id}`);
+    }
+  };
+
+  const runRanking = async () => {
+    const reports = await ranking.run();
+    if (reports && reports.length > 0) {
+      reports.forEach(rememberComparison);
+      const cheapest = rankTariffs(reports)[0].comparisonId;
+      const ids = reports.map((item) => item.comparison_id);
+      navigate(`/comparison/${cheapest}?${rankingQuery(ids)}`);
     }
   };
 
@@ -331,15 +362,29 @@ export function Config() {
               >
                 {simulation.pending ? 'Uruchamiam...' : 'Pojedynczy przebieg'}
               </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!ready || busy || tariffs.length < 2}
+                onClick={() => void runRanking()}
+              >
+                {ranking.pending
+                  ? `Licze taryfe ${rankingProgress}/${tariffs.length}...`
+                  : 'Wybierz najlepsza taryfe'}
+              </button>
             </div>
             <p className="mt-3 text-xs text-slate-500">
               Porownanie uruchamia scenariusz bazowy i zoptymalizowany na jednym szeregu
               pogodowym, jednym profilu obecnosci i jednym planie zgloszen - roznica kosztu
-              wynika wtedy wylacznie ze strategii sterowania.
+              wynika wtedy wylacznie ze strategii sterowania. Wybor najlepszej taryfy powtarza
+              to porownanie dla kazdej z {tariffs.length} taryf (niezaleznie od taryfy wybranej
+              powyzej) i szereguje je wedlug kosztu z optymalizacja.
             </p>
-            {(simulation.error || comparison.error) && (
+            {(simulation.error || comparison.error || ranking.error) && (
               <div className="mt-3">
-                <ErrorBanner message={simulation.error ?? comparison.error ?? ''} />
+                <ErrorBanner
+                  message={simulation.error ?? comparison.error ?? ranking.error ?? ''}
+                />
               </div>
             )}
           </Card>

@@ -5,10 +5,11 @@
  * taryfy przy zachowanym komforcie. Dlatego na gorze stoi kwota i redukcja ceny
  * srednioważonej, pod nia przebieg kosztu narastajacego (widac na nim, w ktorych
  * godzinach powstaje roznica), a dopiero na koncu pelne raporty obu przebiegow.
+ * Po wyborze najlepszej taryfy nad porownaniem stoi ranking taryf.
  */
 
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { api } from '@/api/client';
 import type { ComparisonReport, TickSample } from '@/api/types';
@@ -20,10 +21,11 @@ import {
   EnergyPanel,
 } from '@/components/ReportPanels';
 import { SavingsPanel } from '@/components/SavingsPanel';
-import { Card, EmptyState, ErrorBanner, Loader } from '@/components/ui';
+import { Badge, Card, EmptyState, ErrorBanner, Loader } from '@/components/ui';
 import { useResource } from '@/hooks/useAsync';
 import { canUseHistory } from '@/lib/access';
-import { formatDay, formatKw, formatPln, formatTemp } from '@/lib/format';
+import { formatDay, formatKw, formatPln, formatPrice, formatTemp } from '@/lib/format';
+import { parseRanking, RANKING_PARAM, rankTariffs } from '@/lib/tariffRanking';
 import { useAuthStore } from '@/store/useAuthStore';
 
 const METRICS: Array<{ id: ComparisonMetric; label: string; format: (value: number) => string }> = [
@@ -35,6 +37,8 @@ const METRICS: Array<{ id: ComparisonMetric; label: string; format: (value: numb
 export function Comparison() {
   const params = useParams<{ comparisonId?: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const rankingIds = parseRanking(searchParams.get(RANKING_PARAM));
 
   const role = useAuthStore((state) => state.me?.role ?? 'guest');
   const sessionComparisons = useAuthStore((state) => state.sessionComparisons);
@@ -91,10 +95,87 @@ export function Comparison() {
         </Card>
       )}
 
+      {rankingIds.length > 0 && <TariffRanking ids={rankingIds} selectedId={selectedId} />}
+
       {comparison.loading && <Loader label="Wczytywanie raportu porownawczego..." />}
       {comparison.error && <ErrorBanner message={comparison.error} onRetry={comparison.reload} />}
       {comparison.data && <ComparisonView comparison={comparison.data} />}
     </div>
+  );
+}
+
+/** Ranking porownan tego samego budynku i okna w roznych taryfach; wiersz otwiera porownanie. */
+function TariffRanking({ ids, selectedId }: { ids: string[]; selectedId: string }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const reports = useResource(() => Promise.all(ids.map((id) => api.comparison(id))), ids);
+  const rows = useMemo(() => rankTariffs(reports.data ?? []), [reports.data]);
+
+  return (
+    <Card title="Ranking taryf">
+      {reports.loading && <Loader label="Wczytywanie porownan taryf..." />}
+      {reports.error && <ErrorBanner message={reports.error} onRetry={reports.reload} />}
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
+                <th className="py-2 pr-3 font-medium">#</th>
+                <th className="py-2 pr-3 font-medium">Taryfa</th>
+                <th className="py-2 pr-3 text-right font-medium">Z optymalizacja</th>
+                <th className="py-2 pr-3 text-right font-medium">Bez optymalizacji</th>
+                <th className="py-2 pr-3 text-right font-medium">Oszczednosc</th>
+                <th className="py-2 pr-3 text-right font-medium">Srednia cena</th>
+                <th className="py-2 text-right font-medium">Drozej od najtanszej</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, index) => (
+                <tr
+                  key={row.comparisonId}
+                  onClick={() =>
+                    navigate({
+                      pathname: `/comparison/${row.comparisonId}`,
+                      search: searchParams.toString(),
+                    })
+                  }
+                  className={`cursor-pointer border-b border-slate-800/60 last:border-0 hover:bg-slate-800/40 ${
+                    row.comparisonId === selectedId ? 'bg-sky-500/10' : ''
+                  }`}
+                >
+                  <td className="py-2 pr-3 font-mono text-slate-400">{index + 1}</td>
+                  <td className="py-2 pr-3 text-slate-200">
+                    {row.tariffName}
+                    {index === 0 && (
+                      <Badge className="ml-2 bg-emerald-500/15 text-emerald-300">najtansza</Badge>
+                    )}
+                  </td>
+                  <td className="py-2 pr-3 text-right font-mono text-slate-100">
+                    {formatPln(row.optimizedCostPln)}
+                  </td>
+                  <td className="py-2 pr-3 text-right font-mono text-slate-400">
+                    {formatPln(row.baselineCostPln)}
+                  </td>
+                  <td className="py-2 pr-3 text-right font-mono text-emerald-300">
+                    {formatPln(row.savingPln)}
+                  </td>
+                  <td className="py-2 pr-3 text-right font-mono text-slate-300">
+                    {formatPrice(row.averagePricePlnPerKwh)}
+                  </td>
+                  <td className="py-2 text-right font-mono text-rose-300">
+                    {index === 0 ? '-' : `+${formatPln(row.overCheapestPln)}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-xs text-slate-500">
+            Wszystkie taryfy policzono dla tego samego budynku, okna i ziarna. Kolejnosc wedlug
+            kosztu z optymalizacja; kliknij wiersz, aby zobaczyc pelne porownanie taryfy.
+          </p>
+        </div>
+      )}
+    </Card>
   );
 }
 
