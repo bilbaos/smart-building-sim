@@ -1,9 +1,11 @@
 """Urzadzenia przesuwalne o nieprzerywalnym cyklu.
 
 Pralka, suszarka, zmywarka i odkurzacz automatyczny sa modelowane jednym typem
-urzadzenia opisanym profilem faz (czas trwania i moc kazdej fazy). Cyklu nie mozna
-przerwac - raz uruchomiony musi dobiec do konca, co jest kluczowym ograniczeniem
-dla optymalizatora.
+urzadzenia opisanym profilem faz (czas trwania i moc kazdej fazy). Strategia nie moze
+przerwac cyklu - raz uruchomiony musi dobiec do konca, co jest kluczowym ograniczeniem
+dla optymalizatora. Przerwac go moze tylko mieszkaniec poleceniem recznym; urzadzenie
+pozostaje wtedy wylaczone do czasu wznowienia, a cykl jest kontynuowany od miejsca
+zatrzymania.
 
 Urzadzenie samo pilnuje momentu startu oraz zaleznosci od urzadzenia nadrzednego
 (suszarka nie ruszy przed koncem prania), dzieki czemu strategia sterowania moze
@@ -55,6 +57,8 @@ class ShiftableAppliance(Device):
         self._queue: list[ApplianceRequest] = []
         self._asap = False
         self._elapsed_minutes = 0.0
+        self.manual_hold = False
+        self._paused = False
 
     # ------------------------------------------------------------------
     # Cykl zycia
@@ -70,6 +74,8 @@ class ShiftableAppliance(Device):
         self._queue = []
         self._asap = False
         self._elapsed_minutes = 0.0
+        self.manual_hold = False
+        self._paused = False
 
     def set_parent(self, parent: ShiftableAppliance) -> None:
         """Ustawia urzadzenie nadrzedne, ktorego cykl musi sie zakonczyc przed startem."""
@@ -85,12 +91,12 @@ class ShiftableAppliance(Device):
 
     @property
     def is_busy(self) -> bool:
-        """Urzadzenie ma zgloszenie w toku (oczekuje, jest zaplanowane lub pracuje)."""
-        return self.state in BUSY_STATES
+        """Urzadzenie ma zgloszenie w toku (oczekuje, jest zaplanowane, pracuje lub stoi)."""
+        return self.state in BUSY_STATES or self.pending_request is not None or self._paused
 
     @property
     def remaining_minutes(self) -> float:
-        if self.state is not DeviceState.RUNNING:
+        if self.state is not DeviceState.RUNNING and not self._paused:
             return float(self.duration_minutes)
         return max(0.0, self.duration_minutes - self._elapsed_minutes)
 
@@ -113,12 +119,46 @@ class ShiftableAppliance(Device):
         self.state = DeviceState.PENDING
 
     def apply(self, command: Command) -> None:
+        if command.manual and command.action == Actions.START:
+            self._manual_start()
+            return
+        if command.manual and command.action == Actions.CANCEL:
+            self._manual_stop()
+            return
+        if self.manual_hold:
+            return
         if command.action == Actions.SCHEDULE:
             self._schedule(command.payload.get("start"))
         elif command.action == Actions.START:
             self._schedule(None)
         elif command.action == Actions.CANCEL:
             self._cancel()
+
+    def _manual_start(self) -> None:
+        """Start na zadanie mieszkanca: wznawia przerwany cykl albo uruchamia nowy od razu."""
+        if self.state is DeviceState.RUNNING:
+            return
+        self.manual_hold = False
+        if self._paused:
+            self._paused = False
+            self.state = DeviceState.RUNNING
+            return
+        if self.pending_request is None:
+            # Cykl poza planem zgloszen - bez terminu, wiec nie wplywa na metryke terminow.
+            self.current_deadline = None
+            self._elapsed_minutes = 0.0
+        self.planned_start = None
+        self._asap = True
+        self.state = DeviceState.SCHEDULED
+
+    def _manual_stop(self) -> None:
+        """Zatrzymanie przez mieszkanca; strategia nie uruchomi urzadzenia do czasu wznowienia."""
+        if self.state is DeviceState.RUNNING:
+            self._paused = True
+        self.manual_hold = True
+        self.planned_start = None
+        self._asap = False
+        self.state = DeviceState.OFF
 
     def _schedule(self, start: Any) -> None:
         """Planuje start cyklu; ``start`` rowne ``None`` oznacza najwczesniej jak sie da."""
@@ -154,6 +194,9 @@ class ShiftableAppliance(Device):
         return self.planned_start is not None and now >= self.planned_start
 
     def compute_power_kw(self, ctx: DeviceContext) -> float:
+        if self.manual_hold:
+            self.state = DeviceState.OFF
+            return 0.0
         if self.state is DeviceState.SCHEDULED and self._ready_to_start(ctx.now):
             self.state = DeviceState.RUNNING
             self._elapsed_minutes = 0.0
@@ -217,7 +260,7 @@ class ShiftableAppliance(Device):
         return self.current_deadline
 
     def progress(self) -> float | None:
-        if self.state is not DeviceState.RUNNING:
+        if self.state is not DeviceState.RUNNING and not self._paused:
             return None
         return round(min(1.0, self._elapsed_minutes / max(1, self.duration_minutes)), 4)
 
@@ -233,6 +276,7 @@ class ShiftableAppliance(Device):
             "queued_requests": len(self._queue),
             "prefer_absent": self.config.prefer_absent,
             "depends_on": self.config.depends_on,
+            "manual_hold": self.manual_hold,
         }
 
 

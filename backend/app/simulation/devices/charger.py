@@ -60,6 +60,7 @@ class InterruptibleCharger(Device):
         self.curtailed_minutes = 0.0
         self._forced_now = False
         self._missed_current = False
+        self.manual_hold = False
 
     def reset(self) -> None:
         super().reset()
@@ -77,6 +78,7 @@ class InterruptibleCharger(Device):
         self.curtailed_minutes = 0.0
         self._forced_now = False
         self._missed_current = False
+        self.manual_hold = False
 
     # ------------------------------------------------------------------
     # Zgloszenia i komendy
@@ -92,6 +94,15 @@ class InterruptibleCharger(Device):
         self.state = DeviceState.PENDING
 
     def apply(self, command: Command) -> None:
+        if command.manual and command.action == Actions.START:
+            self._manual_start()
+            return
+        if command.manual and command.action == Actions.CANCEL:
+            self.manual_hold = True
+            self.free_charging = False
+            return
+        # Okna strategii sa zapamietywane takze podczas blokady recznej, zeby po wznowieniu
+        # ladowanie wrocilo do planu; sama blokada wstrzymuje pobor w compute_power_kw.
         if command.action == Actions.SET_CHARGE_WINDOWS:
             raw = command.payload.get("windows") or []
             self.windows = [
@@ -106,6 +117,18 @@ class InterruptibleCharger(Device):
         elif command.action == Actions.CANCEL:
             self.free_charging = False
             self.windows = []
+
+    def _manual_start(self) -> None:
+        """Ladowanie od razu na zadanie mieszkanca; bez zgloszenia - do pelna, bez terminu."""
+        self.manual_hold = False
+        self.free_charging = True
+        if not self.connected:
+            self.connected = True
+            self.current_deadline = None
+            self.target_kwh = self.config.capacity_kwh
+            self.windows = []
+            self._missed_current = False
+            self.state = DeviceState.PENDING
 
     # ------------------------------------------------------------------
     # Stan energetyczny
@@ -149,6 +172,11 @@ class InterruptibleCharger(Device):
             return 0.0
 
         self._check_deadline(ctx.now)
+
+        # Mieszkaniec wylaczyl ladowanie - ma pierwszenstwo nawet przed ladowaniem awaryjnym.
+        if self.manual_hold:
+            self.state = DeviceState.OFF
+            return 0.0
 
         forced = self._must_charge_now(ctx.now)
         self._forced_now = forced
@@ -258,4 +286,5 @@ class InterruptibleCharger(Device):
             "forced_minutes": round(self.forced_minutes, 1),
             "curtailed_kwh": round(self.curtailed_kwh, 3),
             "curtailed_minutes": round(self.curtailed_minutes, 1),
+            "manual_hold": self.manual_hold,
         }

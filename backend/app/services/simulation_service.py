@@ -574,10 +574,9 @@ class SimulationService:
     ) -> None:
         """Reczna komenda uzytkownika skierowana do urzadzenia w trwajacym przebiegu."""
         live = self.live_run(run_id, principal)
-        world = live.runner.world
-        if not world.has(device_id):
+        if not live.runner.world.has(device_id):
             raise KeyError(f"Nie znaleziono urzadzenia {device_id!r}")
-        world.device(device_id).apply(Command(device_id, action, payload or {}))
+        live.runner.submit_command(Command(device_id, action, payload or {}, manual=True))
 
     async def discard_live_runs(self, owner_key: str) -> None:
         """Przerywa przebiegi wlasciciela bez zapisu (wylogowanie goscia, usuniete konto)."""

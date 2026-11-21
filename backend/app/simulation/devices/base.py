@@ -60,11 +60,13 @@ class Actions:
 
 @dataclass
 class Command:
-    """Polecenie wydane urzadzeniu przez strategie sterowania."""
+    """Polecenie wydane urzadzeniu przez strategie sterowania albo przez mieszkanca."""
 
     device_id: str
     action: str
     payload: dict[str, Any] = field(default_factory=dict)
+    #: Polecenie z panelu sterowania: ma pierwszenstwo przed decyzjami strategii.
+    manual: bool = False
 
 
 @dataclass

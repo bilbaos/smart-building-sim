@@ -122,6 +122,7 @@ function DeviceControls({ device, disabled, onCommand }: DeviceControlsProps) {
   const setpointKey = device.id === 'air_conditioner' ? 'cooling_setpoint_c' : 'setpoint_c';
   const currentSetpoint = detailNumber(device.detail, 'setpoint_c');
   const [setpoint, setSetpoint] = useState(currentSetpoint ?? 21);
+  const manualHold = device.detail.manual_hold === true;
 
   useEffect(() => {
     if (currentSetpoint !== null) {
@@ -134,23 +135,30 @@ function DeviceControls({ device, disabled, onCommand }: DeviceControlsProps) {
       <p className="text-sm text-slate-300">{device.name}</p>
 
       {(device.category === 'shiftable' || device.category === 'charger') && (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            className="btn-primary flex-1"
-            disabled={disabled}
-            onClick={() => onCommand('start', {})}
-          >
-            Uruchom teraz
-          </button>
-          <button
-            type="button"
-            className="btn-secondary flex-1"
-            disabled={disabled}
-            onClick={() => onCommand('cancel', {})}
-          >
-            Wstrzymaj
-          </button>
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn-primary flex-1"
+              disabled={disabled}
+              onClick={() => onCommand('start', {})}
+            >
+              {manualHold ? 'Wznow' : 'Uruchom teraz'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary flex-1"
+              disabled={disabled || manualHold}
+              onClick={() => onCommand('cancel', {})}
+            >
+              Zatrzymaj
+            </button>
+          </div>
+          {manualHold && (
+            <p className="text-xs text-amber-300">
+              Zatrzymane recznie - automatyka nie uruchomi urzadzenia, dopoki go nie wznowisz.
+            </p>
+          )}
         </div>
       )}
 

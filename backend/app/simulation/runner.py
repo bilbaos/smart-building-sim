@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -30,7 +31,7 @@ from pydantic import BaseModel, Field, computed_field
 from app.control.strategy import ControlContext, ControlStrategy
 from app.metrics.comfort import ComfortAccumulator, ComfortMetrics
 from app.simulation.clock import SimClock
-from app.simulation.devices.base import DeviceContext, DeviceSnapshot
+from app.simulation.devices.base import Actions, Command, DeviceContext, DeviceSnapshot
 from app.simulation.environment.events import ApplianceRequest, ChargeRequest, RequestPlan
 from app.simulation.environment.occupancy import OccupancyModel
 from app.simulation.environment.weather import WeatherSample, WeatherSeries
@@ -226,6 +227,11 @@ class SimulationRunner:
         self._dispatched_appliances = 0
         self._dispatched_charges = 0
         self._stop_requested = False
+        #: Polecenia mieszkanca przychodza z innego watku niz petla symulacji, dlatego
+        #: czekaja w kolejce na poczatek kroku zamiast zmieniac urzadzenie w trakcie kroku.
+        self._manual_commands: deque[Command] = deque()
+        #: Pary (urzadzenie, akcja) przejete przez mieszkanca - strategia ich nie nadpisuje.
+        self._manual_actions: set[tuple[str, str]] = set()
 
         self.reset()
 
@@ -246,12 +252,18 @@ class SimulationRunner:
         self._dispatched_appliances = 0
         self._dispatched_charges = 0
         self._stop_requested = False
+        self._manual_commands.clear()
+        self._manual_actions.clear()
         if self.strategy is not None:
             self.strategy.reset(self.world)
 
     def request_stop(self) -> None:
         """Prosi petle live o zakonczenie po biezacym kroku."""
         self._stop_requested = True
+
+    def submit_command(self, command: Command) -> None:
+        """Przyjmuje reczne polecenie; zostanie wykonane na poczatku najblizszego kroku."""
+        self._manual_commands.append(command)
 
     @property
     def stop_requested(self) -> bool:
@@ -334,8 +346,22 @@ class SimulationRunner:
         if self.strategy is None:
             return
         for command in self.strategy.on_tick(ctx):
+            if (command.device_id, command.action) in self._manual_actions:
+                continue
             if self.world.has(command.device_id):
                 self.world.device(command.device_id).apply(command)
+
+    def _apply_manual_commands(self) -> None:
+        """Wykonuje polecenia mieszkanca po strategii, wiec w tym kroku to one rozstrzygaja."""
+        while self._manual_commands:
+            command = self._manual_commands.popleft()
+            if not self.world.has(command.device_id):
+                continue
+            # Start i zatrzymanie urzadzenie obsluguje samo (blokada reczna); nastawy,
+            # pozycje rolet i tryb magazynu po recznej zmianie przestaja nalezec do strategii.
+            if command.action not in (Actions.START, Actions.CANCEL):
+                self._manual_actions.add((command.device_id, command.action))
+            self.world.device(command.device_id).apply(command)
 
     def _manage_load(
         self,
@@ -401,6 +427,7 @@ class SimulationRunner:
             outdoor_running_mean_c=outdoor_mean,
         )
         self._apply_strategy(control_ctx)
+        self._apply_manual_commands()
 
         self.world.bus.reset()
         device_ctx = DeviceContext(

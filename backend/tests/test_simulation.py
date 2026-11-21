@@ -30,7 +30,14 @@ from app.services.simulation_service import (
     SimulationRequest,
     SimulationService,
 )
-from app.simulation.runner import SimulationConfig, SimulationMode, SimulationResult
+from app.simulation.devices.base import Actions, Command, DeviceState
+from app.simulation.devices.shiftable import ShiftableAppliance
+from app.simulation.runner import (
+    SimulationConfig,
+    SimulationMode,
+    SimulationResult,
+    SimulationRunner,
+)
 from app.simulation.scenario import ScenarioConfig
 from app.tariff.registry import TariffNotFoundError, TariffRegistry
 
@@ -130,6 +137,78 @@ class TestDeterminism:
 
         assert first.totals.import_kwh == pytest.approx(second.totals.import_kwh)
         assert first.totals.total_cost_pln == pytest.approx(second.totals.total_cost_pln)
+
+
+class TestManualCommands:
+    """Polecenia z panelu sterowania trafiaja do urzadzen i maja pierwszenstwo przed strategia."""
+
+    @staticmethod
+    def live_runner(
+        service: SimulationService, scenario: ScenarioConfig, strategy: str
+    ) -> SimulationRunner:
+        config = SimulationConfig(
+            scenario_id=scenario.id,
+            strategy=strategy,
+            start=WINTER_START,
+            days=0.5,
+            seed=0,
+            mode=SimulationMode.LIVE,
+        )
+        shared = service.build_shared_inputs(
+            scenario, config.start, config.end, config.seed, allow_network=False
+        )
+        return service.build_runner(scenario=scenario, config=config, shared=shared)
+
+    def test_manual_command_waits_for_next_step(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        runner = self.live_runner(service, scenario, BASELINE)
+        blinds = runner.world.device("blinds")
+
+        runner.submit_command(Command("blinds", Actions.SET_POSITION, {"position": 0.0}, manual=True))
+        position_before_step = blinds.position
+        runner.step_once()
+
+        assert position_before_step == pytest.approx(1.0)
+        assert blinds.position == pytest.approx(0.0)
+
+    def test_strategy_does_not_override_manual_setting(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        runner = self.live_runner(service, scenario, BASELINE)
+        blinds = runner.world.device("blinds")
+
+        runner.submit_command(Command("blinds", Actions.SET_POSITION, {"position": 0.5}, manual=True))
+        positions = []
+        for _ in range(180):
+            runner.step_once()
+            positions.append(blinds.position)
+
+        assert positions == pytest.approx([0.5] * 180)
+
+    @pytest.mark.parametrize("strategy", [BASELINE, OPTIMIZED])
+    def test_manual_stop_keeps_appliance_off_under_any_strategy(
+        self, service: SimulationService, scenario: ScenarioConfig, strategy: str
+    ) -> None:
+        runner = self.live_runner(service, scenario, strategy)
+        appliance = next(
+            device for device in runner.world.all_devices() if isinstance(device, ShiftableAppliance)
+        )
+
+        runner.submit_command(Command(appliance.id, Actions.START, manual=True))
+        for _ in range(5):
+            runner.step_once()
+        assert appliance.state is DeviceState.RUNNING
+
+        runner.submit_command(Command(appliance.id, Actions.CANCEL, manual=True))
+        powers = [runner.step_once().device_power_kw.get(appliance.id, 0.0) for _ in range(120)]
+
+        assert appliance.state is DeviceState.OFF
+        assert powers == [0.0] * 120
+
+        runner.submit_command(Command(appliance.id, Actions.START, manual=True))
+        runner.step_once()
+        assert appliance.state is DeviceState.RUNNING
 
 
 class TestRunInvariants:

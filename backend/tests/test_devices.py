@@ -243,6 +243,48 @@ class TestShiftableAppliance:
         assert device.state is DeviceState.RUNNING
         assert all(power > 0.0 for power in powers)
 
+    def test_manual_stop_pauses_cycle_and_blocks_strategy(self) -> None:
+        config = washer_config()
+        device = ShiftableAppliance(config)
+        device.request_cycle(appliance_request(device.id))
+        device.apply(Command(device.id, Actions.START))
+        run_minutes(device, 5)
+
+        device.apply(Command(device.id, Actions.CANCEL, manual=True))
+        device.apply(Command(device.id, Actions.START))
+        powers = run_minutes(device, 10)
+
+        assert device.state is DeviceState.OFF
+        assert powers == [0.0] * 10
+        assert device.remaining_minutes == pytest.approx(config.duration_minutes - 5)
+
+    def test_manual_start_resumes_paused_cycle(self) -> None:
+        config = washer_config()
+        device = ShiftableAppliance(config)
+        device.request_cycle(appliance_request(device.id))
+        device.apply(Command(device.id, Actions.START))
+        run_minutes(device, 5)
+        device.apply(Command(device.id, Actions.CANCEL, manual=True))
+        run_minutes(device, 3)
+
+        device.apply(Command(device.id, Actions.START, manual=True))
+        powers = run_minutes(device, config.duration_minutes - 5)
+
+        assert sum(powers) > 0.0
+        assert device.completed_cycles == 1
+        assert device.state is DeviceState.IDLE
+
+    def test_manual_start_without_request_runs_cycle(self) -> None:
+        config = washer_config()
+        device = ShiftableAppliance(config)
+
+        device.apply(Command(device.id, Actions.START, manual=True))
+        powers = run_minutes(device, config.duration_minutes)
+
+        assert powers[0] == pytest.approx(1.8)
+        assert device.completed_cycles == 1
+        assert device.deadline_misses == 0
+
     def test_late_finish_counts_as_deadline_miss(self) -> None:
         config = washer_config()
         device = ShiftableAppliance(config)
@@ -410,6 +452,28 @@ class TestInterruptibleCharger:
         assert powers[0] == 0.0
         assert device.forced_minutes > 0.0
         assert device.deadline_misses == 0
+
+    def test_manual_stop_overrides_strategy_and_forced_charging(self) -> None:
+        device = InterruptibleCharger(charger_config())
+        device.request_charge(charge_request(device.id, 7.4, hours=2.0))
+        device.apply(Command(device.id, Actions.CANCEL, manual=True))
+        device.apply(Command(device.id, Actions.START))
+
+        powers = [
+            device.step(context(START + timedelta(minutes=offset))) for offset in range(0, 120, 5)
+        ]
+
+        assert powers == [0.0] * len(powers)
+        assert device.state is DeviceState.OFF
+
+    def test_manual_start_charges_without_request(self) -> None:
+        device = InterruptibleCharger(charger_config())
+
+        device.apply(Command(device.id, Actions.START, manual=True))
+        powers = run_minutes(device, 5)
+
+        assert powers[0] == pytest.approx(7.4)
+        assert device.state is DeviceState.CHARGING
 
     def test_missed_deadline_is_counted_once(self) -> None:
         device = InterruptibleCharger(charger_config(max_power_kw=1.0))
