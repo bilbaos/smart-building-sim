@@ -12,6 +12,7 @@ szybki.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 
 import pytest
@@ -165,7 +166,9 @@ class TestManualCommands:
         runner = self.live_runner(service, scenario, BASELINE)
         blinds = runner.world.device("blinds")
 
-        runner.submit_command(Command("blinds", Actions.SET_POSITION, {"position": 0.0}, manual=True))
+        runner.submit_command(
+            Command("blinds", Actions.SET_POSITION, {"position": 0.0}, manual=True)
+        )
         position_before_step = blinds.position
         runner.step_once()
 
@@ -178,7 +181,9 @@ class TestManualCommands:
         runner = self.live_runner(service, scenario, BASELINE)
         blinds = runner.world.device("blinds")
 
-        runner.submit_command(Command("blinds", Actions.SET_POSITION, {"position": 0.5}, manual=True))
+        runner.submit_command(
+            Command("blinds", Actions.SET_POSITION, {"position": 0.5}, manual=True)
+        )
         positions = []
         for _ in range(180):
             runner.step_once()
@@ -192,7 +197,9 @@ class TestManualCommands:
     ) -> None:
         runner = self.live_runner(service, scenario, strategy)
         appliance = next(
-            device for device in runner.world.all_devices() if isinstance(device, ShiftableAppliance)
+            device
+            for device in runner.world.all_devices()
+            if isinstance(device, ShiftableAppliance)
         )
 
         runner.submit_command(Command(appliance.id, Actions.START, manual=True))
@@ -209,6 +216,58 @@ class TestManualCommands:
         runner.submit_command(Command(appliance.id, Actions.START, manual=True))
         runner.step_once()
         assert appliance.state is DeviceState.RUNNING
+
+    @staticmethod
+    def simulated_minutes(runner: SimulationRunner) -> float:
+        return (runner.clock.current - runner.config.start).total_seconds() / 60.0
+
+    def test_live_loop_respects_slow_speed(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        runner = self.live_runner(service, scenario, BASELINE)
+        runner.config.speed_minutes_per_second = 1.0
+
+        async def run_briefly() -> None:
+            task = asyncio.create_task(runner.run_live())
+            await asyncio.sleep(0.5)
+            runner.request_stop()
+            await task
+
+        asyncio.run(run_briefly())
+
+        assert self.simulated_minutes(runner) <= 2.0
+
+    def test_speed_change_applies_to_running_live_loop(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        runner = self.live_runner(service, scenario, BASELINE)
+        runner.config.speed_minutes_per_second = 1.0
+
+        def speed_up(_sample: object) -> None:
+            runner.config.speed_minutes_per_second = 3600.0
+
+        asyncio.run(asyncio.wait_for(runner.run_live(speed_up), timeout=60.0))
+
+        assert runner.clock.finished
+        assert self.simulated_minutes(runner) == pytest.approx(runner.config.days * 1440.0)
+
+    def test_fast_live_loop_is_not_capped_by_sleep_resolution(
+        self, service: SimulationService, scenario: ScenarioConfig
+    ) -> None:
+        runner = self.live_runner(service, scenario, BASELINE)
+        runner.step_once()
+        runner.config.speed_minutes_per_second = 3600.0
+
+        async def run_for_one_second() -> None:
+            task = asyncio.create_task(runner.run_live())
+            await asyncio.sleep(1.0)
+            runner.request_stop()
+            await task
+
+        before = self.simulated_minutes(runner)
+        asyncio.run(run_for_one_second())
+
+        assert self.simulated_minutes(runner) - before > 120.0
 
 
 class TestRunInvariants:

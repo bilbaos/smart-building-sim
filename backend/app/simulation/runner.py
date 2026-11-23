@@ -580,8 +580,10 @@ class SimulationRunner:
         return self._finalize()
 
     async def run_live(self, on_tick: TickCallback | None = None) -> SimulationResult:
-        """Przelicza okres w tempie zadanym przez ``speed_minutes_per_second``."""
-        delay = self.config.step_minutes / max(self.config.speed_minutes_per_second, 1e-6)
+        """Przelicza okres w tempie zadanym przez ``speed_minutes_per_second``.
+
+        Tempo jest odczytywane w kazdym kroku, wiec ``set_speed`` dziala na trwajacy przebieg.
+        """
         index = 0
         last_sample: TickSample | None = None
         broadcast_every = max(1, self.config.broadcast_every_ticks)
@@ -596,6 +598,7 @@ class SimulationRunner:
                 if isawaitable(result):
                     await result
             index += 1
+            delay = self.config.step_minutes / max(self.config.speed_minutes_per_second, 1e-6)
             if delay > 0.0:
                 await asyncio.sleep(delay)
 
