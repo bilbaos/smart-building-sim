@@ -2,9 +2,8 @@
 
 Pozycja Slonca liczona jest wg algorytmu NOAA (rownanie czasu i deklinacja jako
 szeregi Fouriera), a rozklad promieniowania na plaszczyzne nachylona - wg
-izotropowego modelu nieba. Taki poziom szczegolowosci jest wystarczajacy dla
-symulacji zyskow slonecznych przez okna i produkcji PV, a jednoczesnie jest w
-pelni deterministyczny i nie wymaga zadnych danych zewnetrznych.
+izotropowego modelu nieba. Skladowe promieniowania z zachmurzenia (``irradiance``)
+sluza tylko generatorowi syntetycznemu; dane z Open-Meteo niosa skladowe zmierzone.
 """
 
 from __future__ import annotations
@@ -139,23 +138,6 @@ def irradiance(elevation_deg: float, cloud_cover: float) -> Irradiance:
     dni = clear_sky_dni(elevation_deg) * max(0.0, 1.0 - cloud) ** CLOUD_DNI_EXPONENT
     dhi = max(ghi - dni * sin_elevation, CLEAR_SKY_DIFFUSE_FRACTION * ghi)
     return Irradiance(ghi=max(ghi, 0.0), dni=max(dni, 0.0), dhi=max(dhi, 0.0))
-
-
-def cloud_cover_from_ratio(measured_ghi: float, clear_sky_ghi_w_m2: float) -> float | None:
-    """Efektywne zachmurzenie z ilorazu zmierzonego i bezchmurnego GHI.
-
-    Odwrotnosc modelu tlumienia: dane pomiarowe i model syntetyczny trafiaja do
-    symulacji ta sama sciezka. Srednia godzinowa pomiaru musi byc porownana ze srednia
-    bezchmurna z tej samej godziny. Zwraca ``None``, gdy Slonce jest zbyt nisko, by
-    odwrocenie bylo wiarygodne.
-    """
-    reference = clear_sky_ghi_w_m2
-    if reference < 20.0:
-        return None
-    ratio = max(0.0, min(1.0, measured_ghi / reference))
-    attenuation = (1.0 - ratio) / CLOUD_GHI_FACTOR
-    attenuation = max(0.0, min(1.0, attenuation))
-    return attenuation ** (1.0 / CLOUD_GHI_EXPONENT)
 
 
 def surface_irradiance(

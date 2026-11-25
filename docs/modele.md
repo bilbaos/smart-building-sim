@@ -108,10 +108,11 @@ niemal do wyczerpania zapasu.
 
 ## Instalacja PV i magazyn energii
 
-Promieniowanie liczy model sloneczny (`simulation/environment/solar.py`) z pozycji slonca i
-efektywnego zachmurzenia; ta sama sciezka obsluguje dane z sieci i generator syntetyczny,
-wiec zamiana zrodla pogody nie zmienia fizyki. Generacja PV uwzglednia moc znamionowa,
-wspolczynnik wydajnosci, kat nachylenia i azymut.
+Promieniowanie na plaszczyzne modulow liczy model izotropowy nieba
+(`simulation/environment/solar.py`) z pozycji slonca oraz skladowych GHI, DNI i DHI. Przy
+danych z sieci skladowe pochodza wprost z Open-Meteo, a w generatorze syntetycznym - z modelu
+nieba bezchmurnego i zachmurzenia. Generacja PV uwzglednia moc znamionowa, wspolczynnik
+wydajnosci, kat nachylenia i azymut.
 
 Magazyn energii krokuje **po** pozostalych urzadzeniach, bo jego decyzja zalezy od bilansu
 mocy calego budynku. Ma dwa tryby: maksymalizacje autokonsumpcji oraz prace wg planu
@@ -269,15 +270,17 @@ powstaja **raz** i sa wstrzykiwane do obu przebiegow - to warunek uczciwosci por
 Budynki leza we Wroclawiu (51,1079 N, 17,0385 E). Czas symulacji to czas lokalny
 `Europe/Warsaw` - ten sam, w ktorym zdefiniowane sa strefy taryfy.
 
-- **Pogoda rzeczywista** - temperatura, zachmurzenie i promieniowanie calkowite z archiwum
-  Open-Meteo (reanaliza ERA5); ostatnie dni, ktorych archiwum jeszcze nie ma, pochodza z
+- **Pogoda rzeczywista** - temperatura, zachmurzenie oraz promieniowanie calkowite (GHI),
+  bezposrednie normalne (DNI) i rozproszone (DHI) z archiwum Open-Meteo (reanaliza ERA5);
+  ostatnie dni, ktorych archiwum jeszcze nie ma, pochodza z
   API prognoz. Dane sa pobierane w UTC i przeliczane na czas lokalny z uwzglednieniem
   zmiany czasu. Open-Meteo zapytane w strefie lokalnej stosuje jedno przesuniecie dla
   calego zapytania (biezace, a nie z danego dnia), co przesuwaloby pogode o godzine.
-- **Promieniowanie** - wartosc z Open-Meteo jest srednia z godziny poprzedzajacej
-  znacznik czasu. Efektywne zachmurzenie wyznacza sie z ilorazu tej sredniej i sredniej
-  promieniowania bezchmurnego z tej samej godziny (model Haurwitza), a nastepnie tym
-  samym modelem odtwarza sie GHI, DNI i DHI w kazdej minucie.
+- **Promieniowanie** - wartosci z Open-Meteo sa srednimi z godziny poprzedzajacej
+  znacznik czasu. Pelna godzina dostaje srednia dwoch sasiednich przedzialow, wartosci
+  minutowe sa interpolowane liniowo, a gdy Slonce jest pod horyzontem - zerowane.
+  Promieniowanie na moduly PV i okna (GTI) liczy sie z tych skladowych dla kazdej
+  plaszczyzny osobno.
 - **Prognoza planera** - planer nie widzi pogody rzeczywistej. Dostaje prognoze w postaci
   dostepnej w chwili planowania: godziny odlegle o mniej niz dobe z prognozy biezacej,
   kolejne z prognozy wydanej dobe wczesniej itd. (Open-Meteo Previous Runs API). Raport

@@ -158,9 +158,9 @@ class FakeOpenMeteo(OpenMeteoWeatherProvider):
                 temperatures = [None if k % 2 else value for k, value in enumerate(temperatures)]
             hourly[f"temperature_2m{suffix}"] = temperatures
             hourly[f"cloud_cover{suffix}"] = [40.0] * len(times)
-            hourly[f"shortwave_radiation{suffix}"] = [
-                self._mean_clear_sky_ghi(moment) for moment in times
-            ]
+            hourly[f"shortwave_radiation{suffix}"] = [500.0 + 10.0 * bias] * len(times)
+            hourly[f"direct_normal_irradiance{suffix}"] = [400.0] * len(times)
+            hourly[f"diffuse_radiation{suffix}"] = [150.0] * len(times)
         return {"utc_offset_seconds": 0, "hourly": hourly}
 
 
@@ -179,9 +179,31 @@ class TestOpenMeteoProvider:
         assert series.source == OPEN_METEO
         noon = series.sample(start + timedelta(hours=12))
         assert noon.temperature_c == pytest.approx(12 - offset_hours)
-        # Pomiar rowny promieniowaniu bezchmurnemu daje niebo bezchmurne.
-        assert noon.cloud_cover == pytest.approx(0.0, abs=0.02)
+        assert noon.cloud_cover == pytest.approx(0.4)
         assert {url for url, _ in provider.requests} == {ARCHIVE_URL, PREVIOUS_RUNS_URL}
+
+    def test_measured_radiation_is_used_directly(self, tmp_path: Path) -> None:
+        start = datetime(2025, 7, 14)
+        provider = FakeOpenMeteo(tmp_path)
+        series = provider.series(start, start + timedelta(days=2))
+
+        noon = series.sample(start + timedelta(hours=12, minutes=20))
+        midnight = series.sample(start + timedelta(days=1))
+
+        assert (noon.ghi_w_m2, noon.dni_w_m2, noon.dhi_w_m2) == pytest.approx((500, 400, 150))
+        assert (midnight.ghi_w_m2, midnight.dni_w_m2, midnight.dhi_w_m2) == (0.0, 0.0, 0.0)
+        archive_params = next(params for url, params in provider.requests if url == ARCHIVE_URL)
+        assert "direct_normal_irradiance" in archive_params["hourly"]
+        assert "diffuse_radiation" in archive_params["hourly"]
+
+    def test_forecast_radiation_comes_from_previous_runs(self, tmp_path: Path) -> None:
+        start = datetime(2025, 7, 14)
+        series = FakeOpenMeteo(tmp_path).series(start, start + timedelta(days=3))
+
+        forecast = series.forecast(start + timedelta(hours=10), 30)
+
+        assert forecast[2].ghi_w_m2 == pytest.approx(510.0)
+        assert forecast[26].ghi_w_m2 == pytest.approx(520.0)
 
     def test_daylight_saving_change_keeps_hourly_grid(self, tmp_path: Path) -> None:
         start = datetime(2025, 3, 29)

@@ -1,9 +1,9 @@
 """Dane pogodowe: klient Open-Meteo z pamiecia podreczna oraz generator syntetyczny.
 
-Obie sciezki produkuja identyczna strukture (godzinowe rekordy temperatury i
-efektywnego zachmurzenia w czasie lokalnym budynku), a promieniowanie liczone jest
-zawsze tym samym modelem z ``solar.py``. Dzieki temu wynik symulacji jest spojny
-niezaleznie od tego, czy dane pochodza z sieci, czy z generatora offline.
+Obie sciezki produkuja godzinowe rekordy w czasie lokalnym budynku. Rekordy z Open-Meteo
+niosa zmierzone skladowe promieniowania (GHI, DNI, DHI), a rekordy generatora - tylko
+zachmurzenie, z ktorego skladowe liczy model z ``solar.py``. Promieniowanie na
+plaszczyzny nachylone (moduly PV, okna) liczy sie w obu przypadkach z tych skladowych.
 
 Pogoda, w ktorej przebiega symulacja, i prognoza, ktora widzi planer, to dwa osobne
 szeregi. Symulacja korzysta z pogody, ktora wystapila (archiwum Open-Meteo), a planer z
@@ -33,8 +33,6 @@ from app.simulation.environment.localtime import (
 from app.simulation.environment.solar import (
     Irradiance,
     SolarPosition,
-    clear_sky_ghi,
-    cloud_cover_from_ratio,
     irradiance,
     solar_position,
 )
@@ -42,7 +40,9 @@ from app.simulation.environment.solar import (
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 PREVIOUS_RUNS_URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
-HOURLY_VARIABLES = ("temperature_2m", "cloud_cover", "shortwave_radiation")
+#: Skladowe promieniowania sa srednimi z godziny poprzedzajacej znacznik czasu.
+RADIATION_VARIABLES = ("shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation")
+HOURLY_VARIABLES = ("temperature_2m", "cloud_cover", *RADIATION_VARIABLES)
 #: Archiwum (reanaliza ERA5) jest uzupelniane z opoznieniem kilku dni - nowsze godziny
 #: pochodza z API prognoz, ktore udostepnia tez dane z ostatnich tygodni.
 ARCHIVE_LAG_DAYS = 6
@@ -50,8 +50,6 @@ ARCHIVE_LAG_DAYS = 6
 ARCHIVE_OVERLAP_DAYS = 2
 #: Najdluzsze wyprzedzenie prognozy pobierane z Previous Runs API (w dobach).
 MAX_FORECAST_LEAD_DAYS = 7
-#: Liczba chwil, z ktorych liczy sie godzinowa srednia promieniowania bezchmurnego.
-RADIATION_SUBSTEPS = 6
 #: Minimalny udzial godzin z danymi, przy ktorym szereg z sieci uznaje sie za kompletny.
 MIN_COMPLETENESS = 0.95
 
@@ -80,11 +78,16 @@ CLOUDIEST_DAY_OF_YEAR = 1
 
 @dataclass(frozen=True)
 class WeatherRecord:
-    """Godzinowy rekord wejsciowy."""
+    """Godzinowy rekord wejsciowy.
+
+    ``radiation`` to zmierzone skladowe promieniowania wysrodkowane na znaczniku czasu;
+    ``None`` oznacza, ze skladowe wyznacza model z zachmurzenia.
+    """
 
     timestamp: datetime
     temperature_c: float
     cloud_cover: float
+    radiation: Irradiance | None = None
 
 
 @dataclass(frozen=True)
@@ -158,7 +161,7 @@ class WeatherSeries:
     def contains(self, moment: datetime) -> bool:
         return self.start <= moment <= self.end
 
-    def _interpolate(self, moment: datetime) -> tuple[float, float]:
+    def _interpolate(self, moment: datetime) -> WeatherRecord:
         offset_hours = (moment - self._start).total_seconds() / 3600.0
         lower = int(math.floor(offset_hours))
         weight = offset_hours - lower
@@ -166,18 +169,21 @@ class WeatherSeries:
         upper = min(lower + 1, len(self.records) - 1)
         if upper == lower:
             weight = 0.0
-        first = self.records[lower]
-        second = self.records[upper]
-        temperature = first.temperature_c * (1.0 - weight) + second.temperature_c * weight
-        cloud = first.cloud_cover * (1.0 - weight) + second.cloud_cover * weight
-        return temperature, max(0.0, min(1.0, cloud))
+        return _blend(self.records[lower], self.records[upper], weight, moment)
 
     def sample(self, moment: datetime) -> WeatherSample:
-        temperature, cloud = self._interpolate(moment)
+        record = self._interpolate(moment)
+        cloud = max(0.0, min(1.0, record.cloud_cover))
         position = solar_position(
             moment, self.latitude, self.longitude, utc_offset_hours(moment, self.timezone)
         )
-        components = irradiance(position.elevation_deg, cloud)
+        if record.radiation is None:
+            components = irradiance(position.elevation_deg, cloud)
+        elif position.is_up:
+            components = record.radiation
+        else:
+            components = Irradiance.zero()
+        temperature = record.temperature_c
         return WeatherSample(
             timestamp=moment,
             temperature_c=temperature,
@@ -227,16 +233,33 @@ def _regular_hourly(records: list[WeatherRecord]) -> list[WeatherRecord]:
             previous, following = by_time[times[after - 1]], by_time[times[after]]
             span = (following.timestamp - previous.timestamp).total_seconds()
             weight = (moment - previous.timestamp).total_seconds() / span
-            known = WeatherRecord(
-                timestamp=moment,
-                temperature_c=previous.temperature_c
-                + weight * (following.temperature_c - previous.temperature_c),
-                cloud_cover=previous.cloud_cover
-                + weight * (following.cloud_cover - previous.cloud_cover),
-            )
+            known = _blend(previous, following, weight, moment)
         regular.append(known)
         moment += timedelta(hours=1)
     return regular
+
+
+def _lerp(first: float, second: float, weight: float) -> float:
+    return first + weight * (second - first)
+
+
+def _blend(
+    first: WeatherRecord, second: WeatherRecord, weight: float, moment: datetime
+) -> WeatherRecord:
+    """Interpolacja liniowa dwoch rekordow; promieniowanie tylko, gdy oba je maja."""
+    radiation = None
+    if first.radiation is not None and second.radiation is not None:
+        radiation = Irradiance(
+            ghi=_lerp(first.radiation.ghi, second.radiation.ghi, weight),
+            dni=_lerp(first.radiation.dni, second.radiation.dni, weight),
+            dhi=_lerp(first.radiation.dhi, second.radiation.dhi, weight),
+        )
+    return WeatherRecord(
+        timestamp=moment,
+        temperature_c=_lerp(first.temperature_c, second.temperature_c, weight),
+        cloud_cover=_lerp(first.cloud_cover, second.cloud_cover, weight),
+        radiation=radiation,
+    )
 
 
 def _completeness(records: list[WeatherRecord], start: datetime, end: datetime) -> float:
@@ -367,10 +390,9 @@ class OpenMeteoWeatherProvider:
     """Klient Open-Meteo (bez klucza API) z pamiecia podreczna na dysku.
 
     Dane sa pobierane w UTC i przeliczane na czas lokalny budynku z uwzglednieniem
-    zmiany czasu. Promieniowanie z Open-Meteo jest srednia z godziny poprzedzajacej
-    znacznik czasu, wiec efektywne zachmurzenie wyznacza sie z ilorazu tej sredniej i
-    sredniej bezchmurnej z tej samej godziny, a rekord godziny dostaje srednia z dwoch
-    sasiednich przedzialow.
+    zmiany czasu. Skladowe promieniowania (GHI, DNI, DHI) sa pobierane wprost z
+    Open-Meteo jako srednie z godziny poprzedzajacej znacznik czasu, a rekord godziny
+    dostaje srednia z dwoch sasiednich przedzialow.
 
     Kazdy blad sieci, brak biblioteki ``httpx`` lub niekompletna odpowiedz powoduja
     ciche przejscie na generator syntetyczny - symulacja nigdy nie przerywa sie z powodu
@@ -503,48 +525,50 @@ class OpenMeteoWeatherProvider:
     # ------------------------------------------------------------------
     # Przeliczenie na rekordy
     # ------------------------------------------------------------------
-    def _mean_clear_sky_ghi(self, end_utc: datetime) -> float:
-        """Srednie GHI bezchmurnego nieba w godzinie konczacej sie w ``end_utc``."""
-        total = 0.0
-        for index in range(RADIATION_SUBSTEPS):
-            moment = end_utc - timedelta(minutes=60.0 * (index + 0.5) / RADIATION_SUBSTEPS)
-            position = solar_position(moment, self.latitude, self.longitude, 0.0)
-            total += clear_sky_ghi(position.elevation_deg)
-        return total / RADIATION_SUBSTEPS
+    @staticmethod
+    def _measured_radiation(row: dict[str, float | None]) -> Irradiance | None:
+        ghi, dni, dhi = (row.get(variable) for variable in RADIATION_VARIABLES)
+        if ghi is None or dni is None or dhi is None:
+            return None
+        return Irradiance(ghi=max(ghi, 0.0), dni=max(dni, 0.0), dhi=max(dhi, 0.0))
+
+    def _centred_radiation(self, table: HourlyTable, moment: datetime) -> Irradiance | None:
+        """Srednia przedzialow konczacych sie o ``moment`` i godzine pozniej.
+
+        Open-Meteo podaje promieniowanie jako srednia z godziny poprzedzajacej znacznik,
+        wiec srednia dwoch sasiednich przedzialow przypada dokladnie na pelna godzine.
+        """
+        neighbours = [
+            radiation
+            for radiation in (
+                self._measured_radiation(table.get(moment, {})),
+                self._measured_radiation(table.get(moment + timedelta(hours=1), {})),
+            )
+            if radiation is not None
+        ]
+        if not neighbours:
+            return None
+        count = len(neighbours)
+        return Irradiance(
+            ghi=sum(item.ghi for item in neighbours) / count,
+            dni=sum(item.dni for item in neighbours) / count,
+            dhi=sum(item.dhi for item in neighbours) / count,
+        )
 
     def _records(self, table: HourlyTable) -> list[WeatherRecord]:
-        effective: dict[datetime, float] = {}
-        for moment, row in table.items():
-            measured = row.get("shortwave_radiation")
-            if measured is None:
-                continue
-            cloud = cloud_cover_from_ratio(measured, self._mean_clear_sky_ghi(moment))
-            if cloud is not None:
-                effective[moment] = cloud
-
         records: list[WeatherRecord] = []
         for moment in sorted(table):
             row = table[moment]
             temperature = row.get("temperature_2m")
-            if temperature is None:
-                continue
-            # Przedzialy konczace sie o tej i o nastepnej godzinie sa wysrodkowane na rekordzie.
-            neighbours = [
-                value
-                for value in (effective.get(moment), effective.get(moment + timedelta(hours=1)))
-                if value is not None
-            ]
-            if neighbours:
-                cloud = sum(neighbours) / len(neighbours)
-            elif row.get("cloud_cover") is not None:
-                cloud = max(0.0, min(1.0, float(row["cloud_cover"] or 0.0) / 100.0))
-            else:
+            radiation = self._centred_radiation(table, moment)
+            if temperature is None or radiation is None:
                 continue
             records.append(
                 WeatherRecord(
                     timestamp=local_from_utc(moment, self.timezone),
                     temperature_c=temperature,
-                    cloud_cover=cloud,
+                    cloud_cover=max(0.0, min(1.0, (row.get("cloud_cover") or 0.0) / 100.0)),
+                    radiation=radiation,
                 )
             )
         return records
